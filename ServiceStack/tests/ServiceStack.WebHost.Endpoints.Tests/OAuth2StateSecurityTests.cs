@@ -717,13 +717,22 @@ public class OAuth2StateSecurityTests
             }
         }.Init();
 
-        var session = new AuthUserSession { Id = "session-id", ReferrerUrl = "https://app.example.test/" };
-        var result = await AuthenticateWithAccessTokenFromOrigin(provider, session, origin);
+        try
+        {
+            var session = new AuthUserSession { Id = "session-id", ReferrerUrl = "https://app.example.test/" };
+            var result = await AuthenticateWithAccessTokenFromOrigin(provider, session, origin);
 
-        Assert.That(result, Is.InstanceOf<HttpError>());
-        Assert.That(((HttpError)result).StatusCode, Is.EqualTo(allowed
-            ? System.Net.HttpStatusCode.Unauthorized
-            : System.Net.HttpStatusCode.Forbidden));
+            Assert.That(result, Is.InstanceOf<HttpError>());
+            Assert.That(((HttpError)result).StatusCode, Is.EqualTo(allowed
+                ? System.Net.HttpStatusCode.Unauthorized
+                : System.Net.HttpStatusCode.Forbidden));
+        }
+        finally
+        {
+            // HostConfig.ResetInstance() copies WebHostUrl from the static instance, so clear it
+            // to stop it leaking into AppHosts created by later tests
+            appHost.Config.WebHostUrl = null;
+        }
     }
 
     [TestCase("//evil.example.test/auth/google")]

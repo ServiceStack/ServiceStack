@@ -32,6 +32,8 @@ public class OperationTests : IService
     {
         appHost = new OperationTestsAppHost();
         appHost.Init();
+        // HostConfig.ResetInstance() keeps WebHostUrl from earlier AppHosts
+        appHost.Config.WebHostUrl = null;
 #if NETCORE
         appHost.Start(Config.ListeningOn);
 #endif
