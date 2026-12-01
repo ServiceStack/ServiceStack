@@ -32,11 +32,12 @@ public class OperationTests : IService
     {
         appHost = new OperationTestsAppHost();
         appHost.Init();
-        // HostConfig.ResetInstance() keeps WebHostUrl from earlier AppHosts
-        appHost.Config.WebHostUrl = null;
 #if NETCORE
         appHost.Start(Config.ListeningOn);
 #endif
+        // HostConfig.ResetInstance() keeps WebHostUrl from earlier AppHosts.
+        // On .NET Core the AppHost is only initialized in Start(), so reset it afterwards
+        appHost.Config.WebHostUrl = null;
 
         var dummyServiceType = GetType();
         appHost.Metadata.Add(dummyServiceType, typeof(GetCustomer), typeof(GetCustomerResponse));
