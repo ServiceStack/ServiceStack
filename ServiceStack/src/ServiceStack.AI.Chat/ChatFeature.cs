@@ -150,6 +150,7 @@ public partial class ChatFeature : IPlugin, Model.IHasStringId, IConfigureServic
         ["@ai-sdk/anthropic-cli"] = () => new AnthropicCliProvider(),
         ["@ai-sdk/google"] = () => new GoogleProvider(),
         ["@ai-sdk/google-cli"] = () => new GoogleCliProvider(),
+        ["@ai-sdk/codex-cli"] = () => new CodexCliProvider(),
         ["@openrouter/ai-sdk-provider"] = () => new OpenRouterProvider(),
         ["@fireworks/ai-sdk-provider"] = () => new FireworksProvider(),
         ["llms-sdk-provider"] = () => new LlmsPyProvider(),

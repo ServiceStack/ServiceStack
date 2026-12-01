@@ -18,6 +18,115 @@ public class AiChatCliProviderTests
         protected override string? FindExecutable() => executable;
     }
 
+    sealed class TestCodexCliProvider(string? executable) : CodexCliProvider
+    {
+        protected override string? FindExecutable() => executable;
+    }
+
+    [Test]
+    public void ChatFeature_registers_codex_cli_provider()
+    {
+        var feature = new ChatFeature();
+        Assert.That(feature.ProviderTypes["@ai-sdk/codex-cli"](), Is.InstanceOf<CodexCliProvider>());
+    }
+
+    [Test]
+    public void CodexCliProvider_inherits_openai_models_and_validates_cli()
+    {
+        var feature = new ChatFeature();
+        feature.ProviderModels = new JsonObject
+        {
+            ["openai"] = new JsonObject
+            {
+                ["models"] = new JsonObject
+                {
+                    ["gpt-5.3-codex"] = new JsonObject { ["id"] = "gpt-5.3-codex", ["name"] = "GPT-5.3 Codex", ["tool_call"] = true },
+                    ["o3"] = new JsonObject { ["id"] = "o3", ["name"] = "o3", ["tool_call"] = true },
+                }
+            }
+        };
+
+        var withCli = new TestCodexCliProvider("/usr/local/bin/codex") { Feature = feature };
+        withCli.Populate(new JsonObject { ["id"] = "codex", ["name"] = "Codex" });
+        Assert.That(withCli.Validate(), Is.Null);
+        Assert.That(withCli.Models.Keys, Is.EquivalentTo(new[] { "gpt-5.3-codex", "o3" }));
+        Assert.That(withCli.Models["gpt-5.3-codex"].GetBool("tool_call"), Is.False);
+        // original openai catalog is not mutated
+        Assert.That(feature.ProviderModels.GetObject("openai")!.GetObject("models")!.GetObject("gpt-5.3-codex")!.GetBool("tool_call"), Is.True);
+        Assert.That(withCli.ProviderModel("GPT-5.3 Codex"), Is.EqualTo("gpt-5.3-codex"));
+        Assert.That(withCli.ProviderModel("codex/gpt-future"), Is.EqualTo("gpt-future"));
+        Assert.That(withCli.ProviderModel("claude-sonnet"), Is.Null);
+
+        var withoutCli = new TestCodexCliProvider(null) { Feature = feature };
+        withoutCli.Populate(new JsonObject { ["id"] = "codex", ["name"] = "Codex" });
+        Assert.That(withoutCli.Validate(), Does.Contain("codex"));
+    }
+
+    [Test]
+    public void CodexCliProvider_builds_prompt_with_image_paths_and_resolves_effort()
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "test-codex-media-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==");
+            var wav = System.Text.Encoding.ASCII.GetBytes("RIFF\x24\0\0\0WAVEfmt ");
+            var messages = new JsonArray(
+                new JsonObject { ["role"] = "system", ["content"] = "Be brief." },
+                new JsonObject { ["role"] = "user", ["content"] = "First" },
+                new JsonObject { ["role"] = "assistant", ["content"] = "Ack" },
+                new JsonObject
+                {
+                    ["role"] = "user",
+                    ["content"] = new JsonArray(
+                        new JsonObject { ["type"] = "text", ["text"] = "Inspect both." },
+                        new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/png;base64," + Convert.ToBase64String(png) } },
+                        new JsonObject { ["type"] = "input_audio", ["input_audio"] = new JsonObject { ["data"] = Convert.ToBase64String(wav), ["format"] = "wav" } }
+                    )
+                }
+            );
+
+            var (prompt, imagePaths) = CodexCliProvider.BuildPrompt(messages, dir);
+            Assert.That(prompt, Does.Contain("System instructions:\nBe brief."));
+            Assert.That(prompt, Does.Contain("Previous conversation:\n[user]: First\n\n[assistant]: Ack"));
+            Assert.That(prompt, Does.Contain("[Attached image: attachment_1.png (image/png)]"));
+            Assert.That(prompt, Does.Contain("[Attached audio: attachment_2.wav (audio/wav)]"));
+            Assert.That(imagePaths, Has.Count.EqualTo(1));
+            Assert.That(System.IO.File.ReadAllBytes(imagePaths[0]), Is.EqualTo(png));
+            Assert.That(System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir, "attachment_2.wav")), Is.EqualTo(wav));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(dir, true);
+        }
+
+        var chat = new JsonObject { ["reasoning"] = new JsonObject { ["reasoning_effort"] = "low" } };
+        Assert.That(CodexCliProvider.ResolveEffort(chat), Is.EqualTo("low"));
+        Assert.That(CodexCliProvider.ResolveEffort(new JsonObject { ["reasoning_effort"] = "bogus" }), Is.Null);
+    }
+
+    [Test]
+    public void CodexCliProvider_maps_cli_response_and_usage()
+    {
+        var cliResult = new JsonObject
+        {
+            ["thread_id"] = "thread-123",
+            ["response"] = "Hello world!\n",
+            ["usage"] = new JsonObject { ["input_tokens"] = 120, ["cached_input_tokens"] = 40, ["output_tokens"] = 15 },
+        };
+        var res = CodexCliProvider.ToCliResponse(cliResult, new JsonObject { ["model"] = "gpt-5.3-codex" }, DateTimeOffset.UtcNow,
+            reasoning: "Thinking briefly.");
+        var message = res.GetArray("choices")![0]!.AsObject().GetObject("message")!;
+        Assert.That(res.GetString("id"), Is.EqualTo("thread-123"));
+        Assert.That(message.GetString("content"), Is.EqualTo("Hello world!"));
+        Assert.That(message.GetString("reasoning"), Is.EqualTo("Thinking briefly."));
+        Assert.That(res.GetObject("usage")!.GetLong("prompt_tokens"), Is.EqualTo(120));
+        Assert.That(res.GetObject("usage")!.GetLong("completion_tokens"), Is.EqualTo(15));
+        Assert.That(res.GetObject("usage")!.GetLong("total_tokens"), Is.EqualTo(135));
+        Assert.That(res.GetObject("usage")!.GetObject("prompt_tokens_details")!.GetLong("cached_tokens"), Is.EqualTo(40));
+        Assert.That(res.GetObject("metadata")!.GetString("pricing"), Is.EqualTo("0/0"));
+    }
+
     [Test]
     public void ChatFeature_registers_google_and_anthropic_cli_providers()
     {

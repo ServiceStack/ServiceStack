@@ -210,7 +210,7 @@ public class GoogleCliProvider : GoogleProvider
         return candidate.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase) ? candidate : null;
     }
 
-    static string MimeToExt(string? mimeType, string defaultExt = "bin")
+    internal static string MimeToExt(string? mimeType, string defaultExt = "bin")
     {
         if (string.IsNullOrWhiteSpace(mimeType))
             return defaultExt;

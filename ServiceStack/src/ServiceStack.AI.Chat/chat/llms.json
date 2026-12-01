@@ -607,6 +607,28 @@
         "openai": {
             "enabled": true
         },
+        "codex": {
+            "enabled": true,
+            "npm": "@ai-sdk/codex-cli",
+            "check": {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "1+1="
+                            }
+                        ]
+                    }
+                ],
+                "max_completion_tokens": 512,
+                "reasoning": {
+                    "reasoning_effort": "low"
+                },
+                "stream": false
+            }
+        },
         "xai": {
             "enabled": true
         },
