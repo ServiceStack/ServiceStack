@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace ServiceStack.AI;
 
@@ -8,26 +9,66 @@ namespace ServiceStack.AI;
 ///   cache/&lt;2ch&gt;/&lt;sha256&gt;.&lt;ext&gt; (+ .info.json sidecars)  content-addressed asset cache
 ///   user/&lt;username&gt;/...                                per-user files (prefs.json, projects/, profiles/, ...)
 /// </summary>
-public class ChatAppData(string basePath)
+public partial class ChatAppData(string basePath)
 {
     public string BasePath { get; } = Path.GetFullPath(basePath);
 
-    public string GetHomePath(string relativePath = "")
+    public string GetHomePath(string relativePath = "") =>
+        string.IsNullOrEmpty(relativePath) ? BasePath : ResolveWithin(BasePath, relativePath);
+
+    /// <summary>{BasePath}/cache: the shared, content-addressed asset cache</summary>
+    public string CacheDir => Path.Combine(BasePath, "cache");
+
+    /// <summary>Resolve a path within the cache dir (internal use). User supplied /~cache/ tails must use
+    /// <see cref="TryGetCacheUrlPath"/> which also restricts them to the &lt;2ch&gt;/&lt;file&gt; layout.</summary>
+    public string GetCachePath(string relativePath = "") =>
+        string.IsNullOrEmpty(relativePath) ? CacheDir : ResolveWithin(CacheDir, relativePath);
+
+    /// <summary>
+    /// Resolve the tail of a user supplied /~cache/{tail} url to its file, or null if it's not a
+    /// &lt;2ch&gt;/&lt;filename&gt; cache entry, e.g. "ab/ab12...ef.png". Rejects traversal and any other cache dirs.
+    /// </summary>
+    public string? TryGetCacheUrlPath(string? tail)
     {
-        if (string.IsNullOrEmpty(relativePath))
-            return BasePath;
-        var fullPath = Path.GetFullPath(Path.Combine(BasePath, relativePath));
-        if (!fullPath.StartsWith(BasePath, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(tail) || !CacheUrlTailRegex().IsMatch(tail))
+            return null;
+        try { return GetCachePath(tail); }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9]{2}/[A-Za-z0-9][A-Za-z0-9_.\-]*$")]
+    private static partial Regex CacheUrlTailRegex();
+
+    static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>Resolve relativePath against root, throwing if the result escapes root</summary>
+    public static string ResolveWithin(string root, string relativePath)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
+        if (!IsWithin(fullPath, root))
             throw new UnauthorizedAccessException($"Invalid path: {relativePath}");
         return fullPath;
     }
 
-    public string GetCachePath(string relativePath = "") =>
-        GetHomePath(string.IsNullOrEmpty(relativePath) ? "cache" : $"cache/{relativePath}");
+    /// <summary>Whether fullPath is root or inside it (separator-aware, so /chat-backup is not within /chat)</summary>
+    public static bool IsWithin(string fullPath, string root)
+    {
+        root = Path.TrimEndingDirectorySeparator(root);
+        fullPath = Path.TrimEndingDirectorySeparator(fullPath);
+        return string.Equals(fullPath, root, PathComparison)
+            || fullPath.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
+    }
 
     /// <summary>user/&lt;username&gt;, or user/default when user is null (Python parity)</summary>
-    public string GetUserPath(string? user = null) =>
-        GetHomePath(Path.Combine("user", string.IsNullOrEmpty(user) ? "default" : user));
+    public string GetUserPath(string? user = null)
+    {
+        var name = string.IsNullOrEmpty(user) ? "default" : user;
+        if (name is "." or ".." || name.IndexOfAny(['/', '\\', '\0']) >= 0 || Path.IsPathRooted(name))
+            throw new UnauthorizedAccessException($"Invalid user name: {user}");
+        return ResolveWithin(Path.Combine(BasePath, "user"), name);
+    }
 
     public string GetUserFilePath(string? user, string relativePath) =>
         Path.Combine(GetUserPath(user), relativePath);

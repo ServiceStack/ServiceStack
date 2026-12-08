@@ -360,7 +360,7 @@ public partial class OpenAiCompatibleProvider
     {
         if (url.StartsWith("/~cache/"))
         {
-            var cachePath = Feature?.AppData.GetCachePath(url["/~cache/".Length..]);
+            var cachePath = Feature?.AppData.TryGetCacheUrlPath(url["/~cache/".Length..]);
             if (cachePath != null && File.Exists(cachePath))
             {
                 Log.LogInformation("Reading cached file: {Url}", url);

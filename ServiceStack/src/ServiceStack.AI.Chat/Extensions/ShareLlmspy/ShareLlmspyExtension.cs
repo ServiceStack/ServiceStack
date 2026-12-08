@@ -108,8 +108,8 @@ public partial class ShareLlmspyExtension : ChatExtension, IPublisherApi
 
     async Task UploadCacheFileAsync(PublisherClient client, string apiKey, string baseUrl, string tail, string? user,CancellationToken token)
     {
-        var filePath = Ctx.GetCachePath(tail);
-        if (!File.Exists(filePath))
+        var filePath = Ctx.AppData.TryGetCacheUrlPath(tail);
+        if (filePath == null || !File.Exists(filePath))
             return;
 
         using var form = new MultipartFormDataContent();
@@ -255,9 +255,9 @@ public partial class ShareLlmspyExtension : ChatExtension, IPublisherApi
             ?? throw new Exception("Media URL not found");
         if (!mediaUrl.StartsWith("/~cache/"))
             throw new Exception("Invalid cache URL format");
-        var filePath = Ctx.GetCachePath(mediaUrl["/~cache/".Length..]);
-        if (!File.Exists(filePath))
-            return ChatResult.Json(ChatJson.CreateErrorResponse($"Cached file not found: {filePath}", "NotFound"), 404);
+        var filePath = Ctx.AppData.TryGetCacheUrlPath(mediaUrl["/~cache/".Length..]);
+        if (filePath == null || !File.Exists(filePath))
+            return ChatResult.Json(ChatJson.CreateErrorResponse($"Cached file not found: {mediaUrl}", "NotFound"), 404);
 
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(media.ToJsonString(ChatJson.Options)), "info", "info.json");

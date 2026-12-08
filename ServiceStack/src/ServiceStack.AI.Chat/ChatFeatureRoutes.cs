@@ -256,15 +256,10 @@ public partial class ChatFeature
     Task<object?> CacheHandlerAsync(ChatRequestContext ctx)
     {
         var path = ctx.GetPathParam("tail");
-        string fullPath;
-        try
-        {
-            fullPath = AppData.GetCachePath(path);
-        }
-        catch (UnauthorizedAccessException)
-        {
+        // Only <2ch>/<file> cache entries, never traversal (e.g. ..%2f) or other dirs under cache/ (GHSA-m228-3j37-cgf5)
+        var fullPath = AppData.TryGetCacheUrlPath(path);
+        if (fullPath == null)
             return Task.FromResult<object?>(ChatResult.Forbidden());
-        }
         var infoPath = Path.ChangeExtension(fullPath, null) + ".info.json";
 
         if (ctx.HasQueryParam("info"))

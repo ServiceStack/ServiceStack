@@ -550,8 +550,8 @@ public class McpExtension() : ChatExtension("mcp")
             return null;
         try
         {
-            var path = Ctx.AppData.GetCachePath(url[cachePrefix.Length..]);
-            if (!File.Exists(path) || new FileInfo(path).Length > MaxInlineResourceBytes)
+            var path = Ctx.AppData.TryGetCacheUrlPath(url[cachePrefix.Length..]);
+            if (path == null || !File.Exists(path) || new FileInfo(path).Length > MaxInlineResourceBytes)
                 return null;
             return File.ReadAllBytes(path);
         }
