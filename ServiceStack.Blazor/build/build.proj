@@ -26,7 +26,11 @@
       <NugetPackageFilesToDelete Include="$(NuGetPackageDir)/*.nupkg"/>
     </ItemGroup>
     <Delete Files="@(NugetPackageFilesToDelete)" />
-    <MSBuild Projects="$(BuildSolutionDir)/src/ServiceStack.Blazor.sln" Targets="Restore" />
+    <!-- Restore only the src projects (not the .sln) so a test project restore failure can't block packaging -->
+    <ItemGroup>
+      <SrcProjects Include="$(BuildSolutionDir)/src/**/*.csproj" />
+    </ItemGroup>
+    <MSBuild Projects="@(SrcProjects)" Targets="Restore" Properties="Configuration=$(Configuration);IsRestoreOnly=true" />
   </Target>
 
   <Target Name="Default" DependsOnTargets="$(DoBuildSolutionsDependsOn)">

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 cd ../ServiceStack/build
 ./build.sh
 cd ../../ServiceStack.Aws/build

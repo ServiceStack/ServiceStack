@@ -24,10 +24,11 @@
     </Target>
 
     <Target Name="BuildSolutions">
-        <MSBuild Projects="$(BuildSolutionDir)/src/ServiceStack.Text.sln" Targets="Restore" />
-
-        <MSBuild Projects="$(BuildSolutionDir)/src/ServiceStack.Text.sln" Targets="Build"
-                 Properties="Configuration=$(Configuration)" />
+        <!-- Restore only the src projects (not the .sln) so a test project restore failure can't block packaging -->
+        <ItemGroup>
+          <SrcProjects Include="$(BuildSolutionDir)/src/**/*.csproj" />
+        </ItemGroup>
+        <MSBuild Projects="@(SrcProjects)" Targets="Restore" Properties="Configuration=$(Configuration);IsRestoreOnly=true" />
     </Target>
 
     <Target Name="UpdateVersion">

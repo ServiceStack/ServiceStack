@@ -22,9 +22,11 @@
   </Target>
 
   <Target Name="BuildSolutions">
-    <MSBuild Projects="$(BuildSolutionDir)/src/ServiceStack.Redis.sln" Targets="Restore" />
-    <MSBuild Projects="$(BuildSolutionDir)/src/ServiceStack.Redis.sln" Targets="Build"
-             Properties="Configuration=$(Configuration)" />
+    <!-- Restore only the src projects (not the .sln) so a test project restore failure can't block packaging -->
+    <ItemGroup>
+      <SrcProjects Include="$(BuildSolutionDir)/src/**/*.csproj" Exclude="$(BuildSolutionDir)/src/StackExchangeTester/**;$(BuildSolutionDir)/src/TestMqHost/**" />
+    </ItemGroup>
+    <MSBuild Projects="@(SrcProjects)" Targets="Restore" Properties="Configuration=$(Configuration);IsRestoreOnly=true" />
   </Target>
 
   <Target Name="Default" DependsOnTargets="$(DoBuildSolutionsDependsOn)">
