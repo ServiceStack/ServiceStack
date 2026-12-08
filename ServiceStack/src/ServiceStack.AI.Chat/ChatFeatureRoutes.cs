@@ -1,5 +1,6 @@
 using ServiceStack.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using ServiceStack.Web;
@@ -274,6 +275,7 @@ public partial class ChatFeature
             {
                 Text = File.ReadAllText(infoPath),
                 ContentType = MimeTypes.Json,
+                Headers = CacheResponseHeaders(),
             });
         }
 
@@ -281,21 +283,25 @@ public partial class ChatFeature
             return Task.FromResult<object?>(ChatResult.NotFound());
 
         var mimetype = MimeTypes.GetMimeType(fullPath);
-        if (ctx.HasQueryParam("download"))
+        var isRasterImage = mimetype is MimeTypes.ImagePng or MimeTypes.ImageJpg or MimeTypes.ImageGif
+            or MimeTypes.ImageWebp or MimeTypes.ImageAvif or "image/bmp" or "image/tiff" or "image/x-icon";
+        // A filename only selects a supported preview type. All other cached bytes are downloads.
+        var canPreview = isRasterImage || mimetype is MimeTypes.PlainText
+            or "audio/aac" or "audio/ac3" or "audio/aiff" or "audio/basic" or "audio/flac" or "audio/m4a"
+            or "audio/mp4" or "audio/mpeg" or "audio/ogg" or "audio/wav" or "audio/webm" or "audio/x-wav"
+            or "video/mp4" or "video/mpeg" or "video/ogg" or "video/quicktime" or "video/webm";
+        if (!canPreview || ctx.HasQueryParam("download"))
         {
             var info = ChatJson.TryParseObject(File.Exists(infoPath) ? File.ReadAllText(infoPath) : null);
-            var downloadName = info.GetString("name") ?? Path.GetFileName(fullPath);
-            return Task.FromResult<object?>(new ChatFileResult(fullPath)
-            {
-                ContentType = info.GetString("type") ?? mimetype,
-                Headers = new()
-                {
-                    ["Content-Disposition"] = $"attachment; filename=\"{downloadName}\"",
-                },
-            });
+            var downloadName = Path.GetFileName(info.GetString("name")?.Replace('\\', '/'));
+            var disposition = new ContentDispositionHeaderValue("attachment");
+            disposition.SetHttpFileName(string.IsNullOrEmpty(downloadName) ? Path.GetFileName(fullPath) : downloadName);
+            var result = CacheFileResult(fullPath, canPreview ? mimetype : MimeTypes.Binary);
+            result.Headers![HttpHeaders.ContentDisposition] = disposition.ToString();
+            return Task.FromResult<object?>(result);
         }
 
-        if (ctx.HasQueryParam("variant") && mimetype.StartsWith("image/") && !mimetype.Contains("svg"))
+        if (isRasterImage && ctx.HasQueryParam("variant"))
         {
             var variant = ctx.QueryString("variant") ?? "";
             int? w = null, h = null;
@@ -311,12 +317,12 @@ public partial class ChatFeature
                     ? $"{basePath}_{w}w_{h}h.webp"
                     : w != null ? $"{basePath}_{w}w.webp" : $"{basePath}_{h}h.webp";
                 if (File.Exists(previewPath))
-                    return Task.FromResult<object?>(new ChatFileResult(previewPath) { ContentType = "image/webp" });
+                    return Task.FromResult<object?>(CacheFileResult(previewPath, MimeTypes.ImageWebp));
                 try
                 {
                     var webp = ImageTransformer(File.ReadAllBytes(fullPath), w, h);
                     File.WriteAllBytes(previewPath, webp);
-                    return Task.FromResult<object?>(new ChatFileResult(previewPath) { ContentType = "image/webp" });
+                    return Task.FromResult<object?>(CacheFileResult(previewPath, MimeTypes.ImageWebp));
                 }
                 catch (Exception e)
                 {
@@ -325,8 +331,20 @@ public partial class ChatFeature
             }
         }
 
-        return Task.FromResult<object?>(new ChatFileResult(fullPath) { ContentType = mimetype });
+        return Task.FromResult<object?>(CacheFileResult(fullPath, mimetype));
     }
+
+    static ChatFileResult CacheFileResult(string path, string contentType) => new(path)
+    {
+        ContentType = contentType,
+        Headers = CacheResponseHeaders(),
+    };
+
+    static Dictionary<string, string> CacheResponseHeaders() => new()
+    {
+        ["Content-Security-Policy"] = "sandbox; default-src 'none'",
+        ["X-Content-Type-Options"] = "nosniff",
+    };
 
     // ── Static UI files + SPA index (port of ui_static/index_handler) ──
 

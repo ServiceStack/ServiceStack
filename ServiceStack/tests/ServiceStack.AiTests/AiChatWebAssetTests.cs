@@ -129,6 +129,83 @@ public class AiChatWebAssetTests
         Assert.That(await head.Content.ReadAsByteArrayAsync(), Is.Empty);
     }
 
+    [TestCase("report.HTML", "<p>Report</p>")]
+    [TestCase("drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")]
+    [TestCase("document.pdf", "%PDF-1.7")]
+    [TestCase("archive.unknown", "Unrecognized format")]
+    public async Task Uploaded_documents_are_downloads_for_all_cache_file_requests(string filename, string body)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(body), "file", filename);
+        using var upload = await client.PostAsync("/chat/upload", form);
+        upload.EnsureSuccessStatusCode();
+        var info = JsonNode.Parse(await upload.Content.ReadAsStringAsync())!;
+        var url = feature.RoutePrefix + info["url"]!.GetValue<string>();
+
+        foreach (var query in new[] { "", "?download", "?variant=width=256" })
+        {
+            using var get = await client.GetAsync(url + query);
+            using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url + query));
+            foreach (var response in new[] { get, head })
+            {
+                AssertCacheProtectionHeaders(response);
+                Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/octet-stream"));
+                Assert.That(response.Content.Headers.ContentDisposition?.DispositionType, Is.EqualTo("attachment"));
+                Assert.That(response.Content.Headers.ContentDisposition?.FileNameStar, Is.EqualTo(filename));
+            }
+            Assert.That(await get.Content.ReadAsStringAsync(), Is.EqualTo(body));
+            Assert.That(await head.Content.ReadAsByteArrayAsync(), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Cached_previews_keep_their_media_type_and_download_names_are_encoded()
+    {
+        const string filename = "a résumé.png";
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLZcAAAAASUVORK5CYII=");
+        var info = feature.SaveToCache(png, filename, "image/png", user: null);
+        var url = feature.RoutePrefix + info["url"]!.GetValue<string>();
+
+        using var preview = await client.GetAsync(url);
+        AssertCacheProtectionHeaders(preview);
+        Assert.That(preview.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/png"));
+        Assert.That(preview.Content.Headers.ContentDisposition, Is.Null);
+        Assert.That(await preview.Content.ReadAsByteArrayAsync(), Is.EqualTo(png));
+
+        using var download = await client.GetAsync(url + "?download");
+        AssertCacheProtectionHeaders(download);
+        Assert.That(download.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/png"));
+        Assert.That(download.Content.Headers.ContentDisposition?.DispositionType, Is.EqualTo("attachment"));
+        Assert.That(download.Content.Headers.ContentDisposition?.FileNameStar, Is.EqualTo(filename));
+
+        using var metadata = await client.GetAsync(url + "?info");
+        AssertCacheProtectionHeaders(metadata);
+        Assert.That(metadata.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"));
+        Assert.That(JsonNode.Parse(await metadata.Content.ReadAsStringAsync())?["name"]?.GetValue<string>(), Is.EqualTo(filename));
+
+        var previous = feature.ImageTransformer;
+        try
+        {
+            byte[] webp = [0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
+            feature.ImageTransformer = (_, _, _) => webp;
+            for (var request = 0; request < 2; request++)
+            {
+                using var variant = await client.GetAsync(url + "?variant=width=16");
+                AssertCacheProtectionHeaders(variant);
+                Assert.That(variant.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/webp"));
+                Assert.That(await variant.Content.ReadAsByteArrayAsync(), Is.EqualTo(webp));
+            }
+        }
+        finally { feature.ImageTransformer = previous; }
+    }
+
+    static void AssertCacheProtectionHeaders(HttpResponseMessage response)
+    {
+        response.EnsureSuccessStatusCode();
+        Assert.That(response.Headers.GetValues("X-Content-Type-Options"), Is.EqualTo(new[] { "nosniff" }));
+        Assert.That(response.Headers.GetValues("Content-Security-Policy"), Is.EqualTo(new[] { "sandbox; default-src 'none'" }));
+    }
+
     [Test]
     public async Task Event_streams_and_binary_assets_are_not_compressed()
     {
