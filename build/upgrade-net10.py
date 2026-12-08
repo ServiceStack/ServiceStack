@@ -163,3 +163,4 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, StopIteration, ET.ParseError) as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
+
