@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceStack.AI;
@@ -115,5 +116,61 @@ public class AiChatCachePathTests
         var ok = await host.SendAsync("GET", own.GetString("url")!, "mallory") as ChatFileResult;
         Assert.That(ok, Is.Not.Null);
         Assert.That(File.ReadAllText(ok!.FilePath), Is.EqualTo("mallory-own"));
+    }
+
+    [Test]
+    public async Task Chat_request_cache_refs_cannot_read_other_users_files()
+    {
+        using var host = new AiChatMigrationTestHost();
+        var victimFile = Path.Combine(host.Feature.AppData.GetUserPath("victim"), "credentials", "secret.txt");
+        host.Feature.AppData.WriteTextFile(victimFile, "victim-secret");
+        var provider = new OpenAiCompatibleProvider { Id = "test", Feature = host.Feature };
+
+        static JsonObject Chat(string type, string url) => ChatJson.ParseObject(type == "file"
+            ? $$$"""{"messages":[{"role":"user","content":[{"type":"file","file":{"file_data":"{{{url}}}","filename":"f.txt"}}]}]}"""
+            : $$$"""{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"{{{url}}}"}}]}]}""");
+
+        foreach (var type in new[] { "file", "image_url" })
+        foreach (var url in new[] {
+            "/~cache/../user/victim/credentials/secret.txt",
+            "/~cache/ab/../../user/victim/credentials/secret.txt",
+            "/~cache/pdf/victim/main.typ",
+        })
+        {
+            var ex = Assert.ThrowsAsync<Exception>(() => provider.ProcessChatAsync(Chat(type, url)), $"{type} {url}");
+            Assert.That(ex!.Message, Does.StartWith("Invalid"), $"{type} {url}");
+        }
+
+        var own = host.Feature.SaveToCache("mallory-own"u8.ToArray(), "own.txt", "text/plain", "mallory");
+        var resolved = await provider.ProcessChatAsync(Chat("file", own.GetString("url")!));
+        Assert.That(resolved.ToJsonString(), Does.Contain("data:text/plain;base64,"));
+    }
+
+    [TestCase("own.txt", "txt")]
+    [TestCase("photo.JPEG", "JPEG")]
+    [TestCase("notes.v2 final", "plain")]
+    [TestCase("x./y", "plain")]
+    [TestCase("noext", "plain")]
+    [TestCase("archive.tar.gz", "gz")]
+    public void SaveToCache_only_uses_safe_extensions(string filename, string expectedExt)
+    {
+        using var host = new AiChatMigrationTestHost();
+        var info = host.Feature.SaveToCache(System.Text.Encoding.UTF8.GetBytes(filename), filename, "text/plain", "alice");
+        var url = info.GetString("url")!;
+        Assert.That(url, Does.EndWith("." + expectedExt));
+        // every entry written to the cache can be served back
+        Assert.That(host.Feature.AppData.TryGetCacheUrlPath(url["/~cache/".Length..]), Is.Not.Null.And.Matches<string>(File.Exists));
+    }
+
+    [TestCase("png", "png")]
+    [TestCase(".pdf", "pdf")]
+    [TestCase("b/../x", null)]
+    [TestCase("v2 final", null)]
+    [TestCase("ünï", null)]
+    [TestCase("", null)]
+    [TestCase(null, null)]
+    public void SafeCacheExtension(string? ext, string? expected)
+    {
+        Assert.That(ChatAppData.SafeCacheExtension(ext), Is.EqualTo(expected));
     }
 }

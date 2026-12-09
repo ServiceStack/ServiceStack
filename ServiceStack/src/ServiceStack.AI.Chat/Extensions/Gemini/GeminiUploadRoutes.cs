@@ -133,7 +133,7 @@ public partial class GeminiExtension
     async Task<long> QueueManualDocumentAsync(long filestoreId, string? user, UploadPart part, JsonObject metadata)
     {
         var hash = Convert.ToHexString(SHA256.HashData(part.Content)).ToLowerInvariant();
-        var ext = Path.GetExtension(part.DisplayName).TrimStart('.'); if (ext.Length == 0) ext = "bin";
+        var ext = ChatAppData.SafeCacheExtension(Path.GetExtension(part.DisplayName)) ?? "bin";
         var saveFilename = $"{hash}.{ext}"; var relative = $"{hash[..2]}/{saveFilename}"; var fullPath = Ctx.GetCachePath(relative);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!); await File.WriteAllBytesAsync(fullPath, part.Content).ConfigAwait();
         var info = new JsonObject { ["date"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["url"] = CacheUrlBase + relative,

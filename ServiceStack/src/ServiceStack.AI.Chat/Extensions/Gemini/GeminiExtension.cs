@@ -318,7 +318,7 @@ public partial class GeminiExtension() : ChatExtension("gemini"), IHasSchema
     /// <summary>True when the document's cached copy exists, so it can be (re)uploaded from it.</summary>
     bool LocalFileExists(ChatDocument document) =>
         document.Url?.StartsWith(CacheUrlBase, StringComparison.Ordinal) == true
-        && File.Exists(Ctx.GetCachePath(document.Url[CacheUrlBase.Length..]));
+        && Ctx.AppData.TryGetCacheUrlPath(document.Url[CacheUrlBase.Length..]) is { } path && File.Exists(path);
 
     /// <summary>
     /// Accept multipart uploads into the store: each file is hashed, written to the content-addressed

@@ -39,6 +39,16 @@ public partial class ChatAppData(string basePath)
     [GeneratedRegex(@"^[A-Za-z0-9]{2}/[A-Za-z0-9][A-Za-z0-9_.\-]*$")]
     private static partial Regex CacheUrlTailRegex();
 
+    /// <summary>The extension (without '.') if it's safe to use in a cache filename, otherwise null</summary>
+    public static string? SafeCacheExtension(string? ext)
+    {
+        ext = ext?.TrimStart('.');
+        return !string.IsNullOrEmpty(ext) && SafeExtensionRegex().IsMatch(ext) ? ext : null;
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9]{1,16}$")]
+    private static partial Regex SafeExtensionRegex();
+
     static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 

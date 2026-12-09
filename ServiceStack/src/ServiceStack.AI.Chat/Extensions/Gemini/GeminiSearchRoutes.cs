@@ -241,8 +241,8 @@ public partial class GeminiExtension
         if (!Regex.IsMatch(filename, @"\.md$", RegexOptions.IgnoreCase)
             && !Regex.IsMatch(document.Url, @"\.md(?:#|$)", RegexOptions.IgnoreCase)) return null;
         var relative = document.Url[CacheUrlBase.Length..].Split('#')[0];
-        var path = Ctx.GetCachePath(relative);
-        if (!File.Exists(path)) return null;
+        var path = Ctx.AppData.TryGetCacheUrlPath(relative);
+        if (path == null || !File.Exists(path)) return null;
         var bytes = await File.ReadAllBytesAsync(path).ConfigAwait();
         var extracted = GeminiIngest.Extract(bytes, filename, new JsonObject { ["minWords"] = 0 });
         if (extracted.Skip != null) return null;

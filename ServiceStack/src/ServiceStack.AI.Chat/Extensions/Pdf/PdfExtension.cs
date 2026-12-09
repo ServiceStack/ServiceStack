@@ -170,10 +170,20 @@ public partial class PdfExtension() : ChatExtension("pdf")
         return path;
     }
 
-    /// <summary>The scratch copy typst compiles out of, so unsaved buffers can be overlaid</summary>
+    /// <summary>
+    /// The scratch copy typst compiles out of, so unsaved buffers can be overlaid. Kept in the user's own
+    /// dir, not the shared cache/ which any signed-in user can read from.
+    /// </summary>
     string MirrorRoot(string? user)
     {
-        var path = Ctx.GetCachePath(Path.Combine("pdf", user ?? "default"));
+        var path = Path.Combine(Ctx.GetUserPath(user), ".pdf-mirror");
+        if (!Directory.Exists(path))
+        {
+            // remove the mirror earlier versions kept under cache/pdf/<user>
+            var legacy = Ctx.GetCachePath(Path.Combine("pdf", user ?? "default"));
+            try { if (Directory.Exists(legacy)) Directory.Delete(legacy, recursive: true); }
+            catch (Exception e) { Ctx.Log.LogWarning(e, "Could not remove legacy PDF mirror {Path}", legacy); }
+        }
         Directory.CreateDirectory(path);
         return path;
     }

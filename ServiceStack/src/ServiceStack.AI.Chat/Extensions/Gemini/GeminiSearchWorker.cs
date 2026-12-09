@@ -103,7 +103,8 @@ public class GeminiSearchWorker
         db.MarkSearchStarted(doc.Id);
         if (doc.Url == null || !doc.Url.StartsWith(GeminiExtension.CacheUrlBase, StringComparison.Ordinal))
             throw new InvalidOperationException("Document has no local cached content");
-        var path = ctx.GetCachePath(doc.Url[GeminiExtension.CacheUrlBase.Length..]);
+        var path = ctx.AppData.TryGetCacheUrlPath(doc.Url[GeminiExtension.CacheUrlBase.Length..])
+            ?? throw new InvalidOperationException("Document has an invalid cache url");
         if (!File.Exists(path)) throw new FileNotFoundException("Cached document content is missing", path);
         var bytes = await File.ReadAllBytesAsync(path, token).ConfigAwait();
         var filename = doc.Filename ?? doc.SourceKey ?? doc.DisplayName ?? "document.txt";

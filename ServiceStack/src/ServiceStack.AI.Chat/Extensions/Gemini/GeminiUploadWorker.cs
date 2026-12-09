@@ -269,7 +269,8 @@ public class GeminiUploadWorker
 
             if (doc.Url == null || !doc.Url.StartsWith(GeminiExtension.CacheUrlBase))
                 throw new Exception("Invalid URL");
-            var fullPath = ctx.GetCachePath(doc.Url[GeminiExtension.CacheUrlBase.Length..]);
+            var fullPath = ctx.AppData.TryGetCacheUrlPath(doc.Url[GeminiExtension.CacheUrlBase.Length..])
+                ?? throw new Exception("Invalid URL");
             if (!File.Exists(fullPath))
                 throw new Exception("File not found on disk");
 

@@ -212,11 +212,10 @@ public partial class ChatFeature
         JsonObject? extraInfo = null)
     {
         var sha256 = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        var ext = filename.IndexOf('.') >= 0 ? filename.LastRightPart('.') : "";
-        if (string.IsNullOrEmpty(ext))
-            ext = MimeTypes.GetExtension(mimetype).TrimStart('.');
-        if (string.IsNullOrEmpty(ext))
-            ext = "bin";
+        // Only safe extensions, so every cache entry can be served by /~cache/<2ch>/<file>
+        var ext = ChatAppData.SafeCacheExtension(filename.IndexOf('.') >= 0 ? filename.LastRightPart('.') : null)
+            ?? ChatAppData.SafeCacheExtension(MimeTypes.GetExtension(mimetype))
+            ?? "bin";
 
         var relativePath = $"{sha256[..2]}/{sha256}.{ext}";
         var fullPath = AppData.GetCachePath(relativePath);
