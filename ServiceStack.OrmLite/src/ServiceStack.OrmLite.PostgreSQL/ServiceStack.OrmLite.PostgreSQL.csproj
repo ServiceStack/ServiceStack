@@ -27,7 +27,7 @@
     <PackageReference Include="Npgsql" Version="9.0.5" />
   </ItemGroup>
   <ItemGroup Condition=" '$(TargetFramework)' == 'net10.0' ">
-    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
   </ItemGroup>
 
 </Project>

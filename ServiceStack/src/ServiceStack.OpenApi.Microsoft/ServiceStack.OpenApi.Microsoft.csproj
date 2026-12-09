@@ -9,7 +9,7 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.OpenApi" Version="2.13.1" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" GeneratePathProperty="true" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" GeneratePathProperty="true" />
     </ItemGroup>
 
     <!-- Disable the XML comment source generator to avoid compatibility issues with Microsoft.OpenApi -->

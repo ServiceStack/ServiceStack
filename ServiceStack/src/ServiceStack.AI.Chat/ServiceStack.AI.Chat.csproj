@@ -15,8 +15,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
-        <PackageReference Include="JsonSchema.Net" Version="9.7.0" />
+        <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+        <PackageReference Include="JsonSchema.Net" Version="9.7.1" />
     </ItemGroup>
 
     <ItemGroup>
@@ -30,6 +30,11 @@
 
     <ItemGroup>
         <EmbeddedResource Include="chat\**\*.*;modules\**\*.*;" Exclude="bin\**;obj\**;**\*.xproj;packages\**;@(EmbeddedResource)" />
+    </ItemGroup>
+
+    <ItemGroup Condition=" '$(TargetFramework)' == 'net8.0' ">
+        <!-- Patched floor for transitive deps (dotnet/announcements CVEs, Dec 2026) -->
+        <PackageReference Include="System.Text.Json" Version="10.0.16" />
     </ItemGroup>
 
 </Project>

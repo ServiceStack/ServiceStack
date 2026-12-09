@@ -36,18 +36,18 @@
   </ItemGroup>
 
   <ItemGroup>
-      <PackageReference Include="AWSSDK.Core" Version="4.1.1" />
-      <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.1" />
-      <PackageReference Include="AWSSDK.S3" Version="4.1.0.1" />
-      <PackageReference Include="AWSSDK.SQS" Version="4.1.0.1" />
-      <PackageReference Include="AWSSDK.TranscribeService" Version="4.1.0.1" />
+      <PackageReference Include="AWSSDK.Core" Version="4.1.2" />
+      <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.5" />
+      <PackageReference Include="AWSSDK.S3" Version="4.1.4.1" />
+      <PackageReference Include="AWSSDK.SQS" Version="4.1.0.4" />
+      <PackageReference Include="AWSSDK.TranscribeService" Version="4.1.1.2" />
   </ItemGroup>
 
   <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
     <Reference Include="System.Net" />
     <PackageReference Include="System.Linq.Async" Version="5.1.0" />
-    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.15" />
-    <PackageReference Include="System.Text.Json" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Condition=" '$(TargetFramework)' == 'net6.0' OR '$(TargetFramework)' == 'net8.0' ">

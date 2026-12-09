@@ -22,7 +22,7 @@
     </ItemGroup>
     
     <ItemGroup>
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" GeneratePathProperty="true" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" GeneratePathProperty="true" />
         <PackageReference Include="Scalar.AspNetCore" Version="2.21.0" />
     </ItemGroup>
 
