@@ -1,5 +1,6 @@
 using ServiceStack.Text;
 using System;
+using System.Diagnostics;
 
 namespace ServiceStack.Redis;
 
@@ -19,7 +20,7 @@ public partial class RedisLock
     public RedisLock(IRedisClient redisClient, string key, TimeSpan? timeOut)
         : this(redisClient, key)
     {
-        ExecUtils.RetryUntilTrue(
+        RetryUntilTrue(
             () =>
             {
                 //This pattern is taken from the redis command for SETNX http://redis.io/commands/setnx
@@ -69,6 +70,34 @@ public partial class RedisLock
             },
             timeOut
         );
+    }
+
+    private static void RetryUntilTrue(Func<bool> action, TimeSpan? timeOut)
+    {
+        var elapsed = Stopwatch.StartNew();
+        var attempt = 0;
+
+        while (timeOut == null || elapsed.Elapsed < timeOut.Value)
+        {
+            if (action())
+                return;
+
+            var backoff = ExecUtils.CalculateFullJitterBackOffDelay(++attempt);
+            var delay = CapRetryDelay(backoff, timeOut - elapsed.Elapsed);
+            if (delay > TimeSpan.Zero)
+                TaskUtils.Sleep(delay);
+        }
+
+        throw new TimeoutException($"Exceeded timeout of {timeOut.Value}");
+    }
+
+    private static TimeSpan CapRetryDelay(int backoffMs, TimeSpan? remaining)
+    {
+        var delay = TimeSpan.FromMilliseconds(backoffMs);
+        if (remaining is not { } budget || delay <= budget)
+            return delay;
+
+        return budget > TimeSpan.Zero ? budget : TimeSpan.Zero;
     }
 
     public void Dispose()

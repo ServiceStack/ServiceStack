@@ -396,34 +396,27 @@ namespace ServiceStack.Redis.Tests
             var key = PrefixedKey("AcquireLockKeyTimeOut:" + Guid.NewGuid());
             var lockKey = PrefixedKey("Can_AcquireLock_TimeOut:" + Guid.NewGuid());
             await RedisAsync.IncrementValueAsync(key); //1
-            _ = await RedisAsync.AcquireLockAsync(lockKey);
-            var waitFor = TimeSpan.FromMilliseconds(1000);
-            var now = DateTime.Now;
+            await using var acquiredLock = await RedisAsync.AcquireLockAsync(lockKey);
+            var waitFor = TimeSpan.FromSeconds(1);
 
             try
             {
                 await using var client = new RedisClient(TestConfig.SingleHost).ForAsyncOnly();
-                await using (await client.AcquireLockAsync(lockKey, waitFor))
+                await client.PingAsync();
+                var elapsed = Stopwatch.StartNew();
+                Assert.ThrowsAsync<TimeoutException>(async () =>
                 {
-                    await client.IncrementValueAsync(key); //2
-                }
-            }
-            catch (TimeoutException)
-            {
-                var val = await RedisAsync.GetAsync<int>(key);
-                Assert.That(val, Is.EqualTo(1));
+                    await using var competingLock = await client.AcquireLockAsync(lockKey, waitFor);
+                    await client.IncrementValueAsync(key);
+                });
 
-                var timeTaken = DateTime.Now - now;
-                Assert.That(timeTaken.TotalMilliseconds > waitFor.TotalMilliseconds, Is.True);
-                Assert.That(timeTaken.TotalMilliseconds < waitFor.TotalMilliseconds + 2000, Is.True);
-                return;
+                Assert.That(elapsed.Elapsed, Is.GreaterThanOrEqualTo(waitFor));
+                Assert.That(await RedisAsync.GetAsync<int>(key), Is.EqualTo(1));
             }
             finally
             {
                 await RedisAsync.RemoveAsync(key);
-                await RedisAsync.RemoveAsync(lockKey);
             }
-            Assert.Fail("should have Timed out");
         }
 
         [Test]

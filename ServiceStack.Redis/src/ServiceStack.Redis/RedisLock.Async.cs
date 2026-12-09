@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using ServiceStack.Redis.Internal;
@@ -16,22 +17,21 @@ public partial class RedisLock
         return obj.AcquireAsync(timeOut, token).Await(obj);
     }
 
-    // async version of ExecUtils.RetryUntilTrue
     private static async ValueTask RetryUntilTrue(Func<CancellationToken, ValueTask<bool>> action,
         TimeSpan? timeOut = null, CancellationToken token = default)
     {
-        var i = 0;
-        var firstAttempt = DateTime.UtcNow;
+        var elapsed = Stopwatch.StartNew();
+        var attempt = 0;
 
-        while (timeOut == null || DateTime.UtcNow - firstAttempt < timeOut.Value)
+        while (timeOut == null || elapsed.Elapsed < timeOut.Value)
         {
             token.ThrowIfCancellationRequested();
-            i++;
             if (await action(token).ConfigureAwait(false))
-            {
                 return;
-            }
-            await Task.Delay(ExecUtils.CalculateFullJitterBackOffDelay(i), token).ConfigureAwait(false);
+
+            var backoff = ExecUtils.CalculateFullJitterBackOffDelay(++attempt);
+            var delay = CapRetryDelay(backoff, timeOut - elapsed.Elapsed);
+            await Task.Delay(delay, token).ConfigureAwait(false);
         }
 
         throw new TimeoutException($"Exceeded timeout of {timeOut.Value}");
