@@ -9,6 +9,12 @@ namespace ServiceStack.AI;
 /// <summary>Revalidation and negotiated compression for the shared unbundled UI and buffered APIs.</summary>
 internal static class ChatWebAssets
 {
+    public static Dictionary<string, string> UntrustedContentHeaders() => new()
+    {
+        ["Content-Security-Policy"] = "sandbox; default-src 'none'",
+        ["X-Content-Type-Options"] = "nosniff",
+    };
+
     static bool IsText(string? contentType)
     {
         var mime = contentType?.Split(';')[0].Trim();

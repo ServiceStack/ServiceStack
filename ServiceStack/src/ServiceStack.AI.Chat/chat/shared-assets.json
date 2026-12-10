@@ -297,7 +297,7 @@
     "chat/ui/modules/chat/index.mjs": "32e33f4ded55cc895da786d425a1737b995873074cf5e2132f5737b33636ec39",
     "chat/ui/modules/explorerState.mjs": "140d400fc3d125c5d179c4e07a6c142a0ca49a9f9517fa194a1a07ccdcdad1fa",
     "chat/ui/modules/icons.mjs": "e3f5c1ed07b23a245f1af99e54957faf25ef9548d3e64cd7644a955c7ccbae1f",
-    "chat/ui/modules/layout.mjs": "3bdcf5e35072205dc4f8857335dd56227d2f3f592db1c93f830ffc7ac3548a74",
+    "chat/ui/modules/layout.mjs": "85b9d1735e6ea221b1ef4139c19ce98901535754e163cd56531e4f5d0deb7698",
     "chat/ui/modules/model-selector.mjs": "1c15d82e3fc7366c8d1dcc3aeb5e5d62dee256b6be681b97b3cb4be7e7922cde",
     "chat/ui/modules/shareProject.mjs": "ae3b91de1c136d2a2874f51d5511cf35ad1152e56a68385f5cafea4bad8578ee",
     "chat/ui/modules/sourceHighlight.mjs": "5491bf27672e74b01239f293fde8aa8047ce72c6f210618006c637b31591387c",

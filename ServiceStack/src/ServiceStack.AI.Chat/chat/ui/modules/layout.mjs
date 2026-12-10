@@ -241,7 +241,7 @@ const SettingsPage = {
         </div>
         
         <!-- Agent Avatar Section -->
-        <div class="mb-8 p-6 rounded-xl shadow-sm" :class="[$styles.card]">
+        <div v-if="$ai.isAdmin" class="mb-8 p-6 rounded-xl shadow-sm" :class="[$styles.card]">
             <h2 class="text-lg font-semibold mb-4" :class="[$styles.heading]">Agent Avatar</h2>
             <div class="flex items-center gap-6">
                 <label for="agentAvatarInput" class="relative group cursor-pointer">
@@ -326,7 +326,7 @@ const SettingsPage = {
                     ctx.incCacheBreaker()
                     setTimeout(() => { userSuccess.value = false }, 3000)
                 } else {
-                    userError.value = result.message || 'Upload failed'
+                    userError.value = result.responseStatus?.message || result.message || 'Upload failed'
                 }
             } catch (e) {
                 userError.value = e.message || 'Upload failed'
@@ -356,7 +356,7 @@ const SettingsPage = {
                     ctx.incCacheBreaker()
                     setTimeout(() => { agentSuccess.value = false }, 3000)
                 } else {
-                    agentError.value = result.message || 'Upload failed'
+                    agentError.value = result.responseStatus?.message || result.message || 'Upload failed'
                 }
             } catch (e) {
                 agentError.value = e.message || 'Upload failed'

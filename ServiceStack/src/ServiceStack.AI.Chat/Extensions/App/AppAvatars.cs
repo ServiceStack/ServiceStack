@@ -1,3 +1,4 @@
+using System.Security;
 using System.Text.Json.Nodes;
 using ServiceStack.Text;
 
@@ -17,7 +18,7 @@ public partial class AppExtension
         Ctx.AddGet("/avatar/user", req => Task.FromResult(GetAvatar(req, isAgent: false))!);
         Ctx.AddGet("/agents/avatar", req => Task.FromResult(GetAvatar(req, isAgent: true))!);
         Ctx.AddPost("/user/avatar", req => UploadAvatarAsync(req, "avatar"));
-        Ctx.AddPost("/agents/avatar", req => UploadAvatarAsync(req, "agent"));
+        Ctx.AddPost("/agents/avatar", UploadAgentAvatarAsync);
 
         Ctx.AddGet("/themes", req => Task.FromResult<object?>(GetThemes(req)));
         // static theme assets (css/images a theme's url(...) refs resolve to), so the SignIn screen
@@ -205,13 +206,18 @@ public partial class AppExtension
         foreach (var candidate in AvatarCandidates(user, filenames))
         {
             if (File.Exists(candidate))
-                return new ChatFileResult(candidate) { ContentType = MimeTypes.GetMimeType(candidate) };
+                return new ChatFileResult(candidate)
+                {
+                    ContentType = MimeTypes.GetMimeType(candidate),
+                    Headers = ChatWebAssets.UntrustedContentHeaders(),
+                };
         }
 
         return new ChatResult
         {
             Text = isAgent ? DefaultAgentAvatar(bgColor, textColor) : DefaultUserAvatar(bgColor, textColor),
             ContentType = "image/svg+xml",
+            Headers = ChatWebAssets.UntrustedContentHeaders(),
         };
     }
 
@@ -226,10 +232,22 @@ public partial class AppExtension
             yield return Path.Combine(Ctx.GetUserPath(), filename);
     }
 
+    Task<object?> UploadAgentAvatarAsync(ChatRequestContext req)
+    {
+        if (Ctx.IsAuthEnabled && !Ctx.IsAdmin(req.Request))
+            throw HttpError.Forbidden("Admin role required");
+
+        return UploadAvatarAsync(req, "agent");
+    }
+
     async Task<object?> UploadAvatarAsync(ChatRequestContext req, string prefix)
     {
-        var user = req.UserName;
-        var userPath = Ctx.GetUserPath(prefix == "agent" ? null : user);
+        var userPath = Ctx.GetUserPath(prefix == "agent" ? null : req.UserName);
+        // The shared directory also supplies the personal avatar fallback for other accounts.
+        if (prefix == "avatar" && Ctx.IsAuthEnabled
+            && string.Equals(userPath, Ctx.GetUserPath(), StringComparison.OrdinalIgnoreCase))
+            throw HttpError.Forbidden("The shared avatar directory is reserved");
+
         Directory.CreateDirectory(userPath);
 
         var file = req.Request.Files.FirstOrDefault(x => x.Name == "file")
@@ -263,8 +281,8 @@ public partial class AppExtension
 
     static string DefaultUserAvatar(string bgColor, string textColor) =>
         $"""
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="color:{textColor}">
-            <circle cx="16" cy="16" r="16" fill="{bgColor}"/>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" color="{SecurityElement.Escape(textColor)}">
+            <circle cx="16" cy="16" r="16" fill="{SecurityElement.Escape(bgColor)}"/>
             <g transform="translate(4, 4)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
             </g>
@@ -273,8 +291,8 @@ public partial class AppExtension
 
     static string DefaultAgentAvatar(string bgColor, string textColor) =>
         $"""
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="color:{textColor}">
-            <circle cx="16" cy="16" r="16" fill="{bgColor}"/>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" color="{SecurityElement.Escape(textColor)}">
+            <circle cx="16" cy="16" r="16" fill="{SecurityElement.Escape(bgColor)}"/>
             <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 20v-8a2.667 2.667 0 1 1 5.333 0v8m-5.333-4h5.333m5.334-6.667v10.667" transform="translate(2.667, 1.5)"/>
         </svg>
         """;

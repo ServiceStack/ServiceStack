@@ -126,6 +126,10 @@ Everything else, enforced by the gate rather than per-handler checks — includi
 extension API under `/ext/...` (App threads/requests, Agents, Skills, Publish, Gallery, Projects,
 Gemini, Tools, CoreTools, SystemPrompts, Pdf, Analytics).
 
+Changing the shared agent avatar requires Admin when authentication is enabled. In both hosting
+modes, the avatar GET routes send a sandboxed content security policy and
+`X-Content-Type-Options: nosniff` for uploaded and generated images.
+
 > Handlers still resolve `ctx.UserName` for data partitioning, and it is `null` for an anonymous
 > request. Note that `ChatDb.GetThread`/`GetThreadColumn`/`DeleteThread`/`UpdateThreadStreamingMessage`
 > **drop** the user predicate when it is null (unlike `ApplyUserFilter`, which maps null to the

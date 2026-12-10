@@ -143,6 +143,8 @@ set them. The same API is available over HTTP as `POST /v1/decisions`, with the 
 With `RequireAuth = false` there's no sign-in and everything is stored under the `default` user,
 matching llms-py's behaviour when no auth extension is installed.
 
+When authentication is enabled, only admins can change the shared agent avatar.
+
 ## Storage
 
 Files live under `{ContentRoot}/App_Data/chat` (llms-py's `~/.llms`):

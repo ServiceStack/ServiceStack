@@ -269,7 +269,7 @@ public partial class ChatFeature
             {
                 Text = File.ReadAllText(infoPath),
                 ContentType = MimeTypes.Json,
-                Headers = CacheResponseHeaders(),
+                Headers = ChatWebAssets.UntrustedContentHeaders(),
             });
         }
 
@@ -331,13 +331,7 @@ public partial class ChatFeature
     static ChatFileResult CacheFileResult(string path, string contentType) => new(path)
     {
         ContentType = contentType,
-        Headers = CacheResponseHeaders(),
-    };
-
-    static Dictionary<string, string> CacheResponseHeaders() => new()
-    {
-        ["Content-Security-Policy"] = "sandbox; default-src 'none'",
-        ["X-Content-Type-Options"] = "nosniff",
+        Headers = ChatWebAssets.UntrustedContentHeaders(),
     };
 
     // ── Static UI files + SPA index (port of ui_static/index_handler) ──
