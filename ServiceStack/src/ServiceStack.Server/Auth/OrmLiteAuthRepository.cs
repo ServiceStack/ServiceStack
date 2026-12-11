@@ -505,7 +505,7 @@ public abstract partial class OrmLiteAuthRepositoryBase<TUserAuth, TUserAuthDeta
 
     public virtual IUserAuth? GetUserAuth(IAuthSession authSession, IAuthTokens? tokens)
     {
-        if (!authSession.UserAuthId.IsNullOrEmpty())
+        if (int.TryParse(authSession.UserAuthId, out _))
         {
             var userAuth = GetUserAuth(authSession.UserAuthId);
             if (userAuth != null)

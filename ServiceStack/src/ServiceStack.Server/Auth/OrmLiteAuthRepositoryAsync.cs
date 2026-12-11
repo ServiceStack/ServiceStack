@@ -374,7 +374,7 @@ public abstract partial class OrmLiteAuthRepositoryBase<TUserAuth, TUserAuthDeta
 
     public virtual async Task<IUserAuth?> GetUserAuthAsync(IAuthSession authSession, IAuthTokens? tokens, CancellationToken token=default)
     {
-        if (!authSession.UserAuthId.IsNullOrEmpty())
+        if (int.TryParse(authSession.UserAuthId, out _))
         {
             var userAuth = await GetUserAuthAsync(authSession.UserAuthId, token).ConfigAwait();
             if (userAuth != null)

@@ -210,7 +210,7 @@ public partial class RedisAuthRepository<TUserAuth, TUserAuthDetails>
     private Task<IUserAuth> GetUserAuthAsync(IRedisClientFacadeAsync redis, string userAuthId, CancellationToken token=default)
     {
         if (userAuthId == null || !long.TryParse(userAuthId, out var longId))
-            return null;
+            return Task.FromResult<IUserAuth>(null);
 
         return redis.AsAsync<IUserAuth>().GetByIdAsync(longId, token);
     }
