@@ -190,6 +190,19 @@ public abstract class AuthRepositoryTestsAsyncBase
     const string Password = "p@55wOrd";
 
     [Test]
+    public async Task GetUserAuth_returns_null_for_Session_with_non_numeric_UserAuthId()
+    {
+        var authRepo = appHost.GetAuthRepositoryAsync();
+
+        // e.g. a JWT Session populated from an external Identity Provider where the subject is a GUID
+        var session = new AuthUserSession { UserAuthId = Guid.NewGuid().ToString() };
+
+        var userAuth = await authRepo.GetUserAuthAsync(session, null);
+
+        Assert.That(userAuth, Is.Null);
+    }
+
+    [Test]
     public async Task Can_CreateUserAuth()
     {
         var authRepo = appHost.GetAuthRepositoryAsync();

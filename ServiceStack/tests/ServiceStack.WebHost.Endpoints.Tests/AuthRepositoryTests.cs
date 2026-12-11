@@ -202,6 +202,19 @@ public abstract class AuthRepositoryTestsBase
     const string Password = "p@55wOrd";
 
     [Test]
+    public void GetUserAuth_returns_null_for_Session_with_non_numeric_UserAuthId()
+    {
+        var authRepo = appHost.TryResolve<IAuthRepository>();
+
+        // e.g. a JWT Session populated from an external Identity Provider where the subject is a GUID
+        var session = new AuthUserSession { UserAuthId = Guid.NewGuid().ToString() };
+
+        var userAuth = authRepo.GetUserAuth(session, null);
+
+        Assert.That(userAuth, Is.Null);
+    }
+
+    [Test]
     public void Can_CreateUserAuth()
     {
         var authRepo = appHost.TryResolve<IAuthRepository>();
