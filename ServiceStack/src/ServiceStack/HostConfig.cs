@@ -144,6 +144,7 @@ public class HostConfig
             RedirectToDefaultDocuments = false,
             RedirectDirectoriesToTrailingSlashes = true,
             StripApplicationVirtualPath = false,
+            MaxDecompressedRequestBodySize = DefaultMaxDecompressedRequestBodySize,
             ScanSkipPaths = [
                 "obj/",
                 "bin/",
@@ -276,6 +277,7 @@ public class HostConfig
         this.RedirectDirectoriesToTrailingSlashes = instance.RedirectDirectoriesToTrailingSlashes;
         this.StripApplicationVirtualPath = instance.StripApplicationVirtualPath;
         this.SkipFormDataInCreatingRequest = instance.SkipFormDataInCreatingRequest;
+        this.MaxDecompressedRequestBodySize = instance.MaxDecompressedRequestBodySize;
         this.ScanSkipPaths = instance.ScanSkipPaths;
         this.RedirectPaths = instance.RedirectPaths;
         this.AdminAuthSecret = instance.AdminAuthSecret;
@@ -419,6 +421,14 @@ public class HostConfig
     public bool RedirectToDefaultDocuments { get; set; }
     public bool StripApplicationVirtualPath { get; set; }
     public bool SkipFormDataInCreatingRequest { get; set; }
+
+    internal const long DefaultMaxDecompressedRequestBodySize = 30_000_000;
+    /// <summary>
+    /// The maximum size in bytes that a compressed Request Body (i.e. with a Content-Encoding) can decompress to, 
+    /// larger requests fail with 413 RequestEntityTooLarge. Default 30,000,000 bytes, use null for no limit.
+    /// </summary>
+    public long? MaxDecompressedRequestBodySize { get; set; } = DefaultMaxDecompressedRequestBodySize;
+
     public bool RedirectDirectoriesToTrailingSlashes { get; set; }
 
     //Skip scanning common VS.NET extensions

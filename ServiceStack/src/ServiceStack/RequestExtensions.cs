@@ -75,10 +75,17 @@ public static class RequestExtensions
         var compressor = enc != null
             ? StreamCompressors.Get(enc)
             : null;
-        if (compressor != null)
-            return compressor.Decompress(stream);
+        if (compressor == null)
+            return stream;
 
-        return stream;
+        var config = HostContext.AppHost?.Config;
+        var maxBytes = config != null
+            ? config.MaxDecompressedRequestBodySize
+            : HostConfig.DefaultMaxDecompressedRequestBodySize;
+        var decompressed = compressor.Decompress(stream);
+        return maxBytes != null
+            ? new MaxDecompressedStream(decompressed, maxBytes.Value)
+            : decompressed;
     }
 
     public static string GetHeader(this IRequest request, string headerName)

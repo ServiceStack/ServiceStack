@@ -107,6 +107,18 @@ public class InMemoryRollingRequestLogger : IRequestLogger
             logEntries.TryDequeue(out _);
     }
 
+    private static string GetRequestBody(IRequest request)
+    {
+        try
+        {
+            return request.GetRawBody();
+        }
+        catch (RequestBodyTooLargeException e)
+        {
+            return e.Message; // still log Requests rejected for exceeding MaxDecompressedRequestBodySize
+        }
+    }
+
     protected RequestLogEntry CreateEntry(IRequest request, object requestDto, object response, TimeSpan requestDuration, Type requestType)
     {
         var entry = new RequestLogEntry
@@ -193,10 +205,10 @@ public class InMemoryRollingRequestLogger : IRequestLogger
                     // https://forums.servicestack.net/t/unexpected-end-of-stream-when-uploading-to-aspnet-core/6478/6
                     if (!request.ContentType.MatchesContentType(MimeTypes.MultiPartFormData))
                     {
-                        entry.RequestBody = request.GetRawBody();
+                        entry.RequestBody = GetRequestBody(request);
                     }
 #else
-                entry.RequestBody = request.GetRawBody();
+                entry.RequestBody = GetRequestBody(request);
 #endif
             }
         }

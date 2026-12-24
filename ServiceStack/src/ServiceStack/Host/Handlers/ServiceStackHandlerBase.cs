@@ -282,6 +282,10 @@ public abstract class ServiceStackHandlerBase : HttpAsyncTaskHandler
         }
         catch (Exception ex)
         {
+            var tooLarge = RequestBodyTooLargeException.Find(ex);
+            if (tooLarge != null)
+                throw tooLarge;
+
             var msg = $"Could not deserialize '{contentType}' request using {requestType}'\nError: {ex.Message}";
             throw new SerializationException(msg, ex);
         }
