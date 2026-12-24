@@ -209,8 +209,10 @@ public static class UserAuthRepositoryExtensions
         session.PopulateWith(userAuth);
         session.Id = holdSessionId;
         session.UserAuthId ??= (userAuth.Id != default ? userAuth.Id.ToString(CultureInfo.InvariantCulture) : null);
-        if (userAuth.Meta != null)
-            session.PopulateFromMap(userAuth.Meta);
+        // UserAuth.Meta is not a trusted source of claims, it must not be able to change the Session's identity, roles or permissions.
+        // Only restore ProfileUrl which AdminUsersFeature saves in Meta when it's not a property on the UserAuth
+        if (userAuth.Meta != null && userAuth.Meta.TryGetValue(nameof(IAuthSession.ProfileUrl), out var profileUrl))
+            session.ProfileUrl = profileUrl;
         session.IsAuthenticated = true;
 
         if (string.IsNullOrEmpty(session.DisplayName))

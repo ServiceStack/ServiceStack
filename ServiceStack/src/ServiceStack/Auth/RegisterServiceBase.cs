@@ -76,7 +76,10 @@ public abstract class RegisterUserAuthServiceBase : RegisterServiceBase
             ? customUserAuth.CreateUserAuth()
             : new UserAuth();
 
+        // Don't persist untrusted Meta from public Register requests on the User
+        var holdMeta = to.Meta;
         to.PopulateWithNonDefaultValues(request);
+        to.Meta = holdMeta;
         to.PrimaryEmail = request.Email;
         return to;
     }
