@@ -778,9 +778,27 @@ public class JwtAuthProviderReader : AuthProvider, IAuthWithRequest
     /// </summary>
     public virtual JsonObject GetVerifiedJwePayload(IRequest req, string[] parts)
     {
+        // JWE Tokens are only trusted when encryption is explicitly enabled (GHSA-65rq-r5mm-rf75).
+        // Otherwise any party with the non-secret PublicKey could mint an accepted token.
+        if (!EncryptPayload)
+            throw new NotSupportedException("JWE Tokens are only supported when EncryptPayload is enabled");
+
+        if (parts.Length != 5)
+            throw new ArgumentException(ErrorMessages.TokenInvalid.Localize(req));
+
+        var jweHeader = parts[0].FromBase64UrlSafe().FromUtf8Bytes().FromJson<Dictionary<string, string>>();
+        if (jweHeader == null ||
+            jweHeader.GetValueOrDefault("alg") != "RSA-OAEP" ||
+            jweHeader.GetValueOrDefault("enc") != "A128CBC-HS256" ||
+            jweHeader.GetValueOrDefault("cty") != "JWT")
+        {
+            return null;
+        }
+
         if (!VerifyJwePayload(req, parts, out var iv, out var cipherText, out var cryptKey))
             return null;
 
+        string innerJwt;
         var aes = Aes.Create();
         aes.KeySize = 128;
         aes.BlockSize = 128;
@@ -791,9 +809,16 @@ public class JwtAuthProviderReader : AuthProvider, IAuthWithRequest
         using (var ms = MemoryStreamFactory.GetStream(cipherText))
         using (var cryptStream = new CryptoStream(ms, decryptor, CryptoStreamMode.Read))
         {
-            var jwtPayloadBytes = cryptStream.ReadFully();
-            return JsonObject.Parse(jwtPayloadBytes.FromUtf8Bytes());
+            innerJwt = cryptStream.ReadFully().FromUtf8Bytes();
         }
+
+        // The decrypted payload is a Nested JWT: verify its inner issuer signature via
+        // GetVerifiedJwtPayload (enforces RequireHashAlgorithm + VerifyPayload) before trusting its claims.
+        var innerParts = innerJwt.Split('.');
+        if (innerParts.Length != 3)
+            return null;
+
+        return GetVerifiedJwtPayload(req, innerParts);
     }
 
     public virtual bool VerifyJwePayload(IRequest req, string[] parts, out byte[] iv, out byte[] cipherText, out byte[] cryptKey)
