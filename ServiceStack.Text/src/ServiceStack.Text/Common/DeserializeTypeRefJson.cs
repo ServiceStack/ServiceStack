@@ -80,7 +80,8 @@ internal static class DeserializeTypeRefJson
                 }
                 else
                 {
-                    JsWriter.AssertAllowedRuntimeType(explicitType);
+                    if (explicitType != type) // type info of the declared type is redundant
+                        JsWriter.AssertAllowedRuntimeType(explicitType);
                     instance = explicitType.CreateInstance();
                 }
 

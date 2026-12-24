@@ -155,12 +155,81 @@ public static class JsWriter
         }
     }
 
-    public static bool ShouldAllowRuntimeType(Type type)
+    public static bool ShouldAllowRuntimeType(Type type) => FindDisallowedRuntimeType(type) == null;
+
+    /// <summary>
+    /// Returns the type that isn't allowed, which is either the type itself or one of its generic type arguments.
+    /// Returns null if the type is allowed.
+    /// </summary>
+    private static Type FindDisallowedRuntimeType(Type type)
+    {
+        // Explicitly allowed as a whole, including its type arguments
+        if (JsConfig.AllowRuntimeType?.Invoke(type) == true || IsAllowedInDeclaringType())
+            return null;
+
+        return HasAllowedRuntimeTypeRule(type)
+            ? FindDisallowedTypeArgument(type)
+            : type;
+    }
+
+    private static Type FindDisallowedTypeArgument(Type type)
+    {
+        if (!type.IsGenericType)
+            return null;
+
+        foreach (var typeArg in type.GetGenericArguments())
+        {
+            var disallowedType = FindDisallowedInTypeArgument(typeArg);
+            if (disallowedType != null)
+                return disallowedType;
+        }
+        return null;
+    }
+
+    private static Type FindDisallowedInTypeArgument(Type type)
+    {
+        while (type.IsArray)
+            type = type.GetElementType();
+
+        if (IsSafeTypeArgument(type))
+            return FindDisallowedTypeArgument(type);
+
+        return FindDisallowedRuntimeType(type);
+    }
+
+    // Other simple types like string, numbers, DateTime and enums are allowed by IConvertible
+    private static bool IsSafeTypeArgument(Type type)
+    {
+        if (type.IsGenericParameter)
+            return false;
+
+        // The runtime type of object and interface values are checked when they're deserialized
+        if (type == typeof(object) || type.IsInterface)
+            return true;
+
+        if (type == typeof(Guid) || type == typeof(TimeSpan) || type == typeof(DateTimeOffset) || type == typeof(Uri))
+            return true;
+#if NET6_0_OR_GREATER
+        if (type == typeof(DateOnly) || type == typeof(TimeOnly))
+            return true;
+#endif
+        return type.IsGenericType &&
+            (type.GetGenericTypeDefinition() == typeof(Nullable<>) || type.Namespace == "System.Collections.Generic");
+    }
+
+    private static bool IsAllowedInDeclaringType()
+    {
+        var allowRuntimeTypeInTypes = JsConfig.AllowRuntimeTypeInTypes;
+        if (!(allowRuntimeTypeInTypes?.Count > 0))
+            return false;
+
+        var declaringTypeName = JsState.DeclaringType?.FullName;
+        return declaringTypeName != null && allowRuntimeTypeInTypes.Contains(declaringTypeName);
+    }
+
+    private static bool HasAllowedRuntimeTypeRule(Type type)
     {
         if (type.IsInterface && JsConfig.AllowRuntimeInterfaces)
-            return true;
-            
-        if (JsConfig.AllowRuntimeType?.Invoke(type) == true)
             return true;
 
         var allowAttributesNamed = JsConfig.AllowRuntimeTypeWithAttributesNamed;
@@ -196,24 +265,14 @@ public static class JsWriter
             }
         }
 
-        var allowRuntimeTypeInTypes = JsConfig.AllowRuntimeTypeInTypes;
-        var declaringTypeName = JsState.DeclaringType?.FullName;
-        if (allowRuntimeTypeInTypes?.Count > 0 && declaringTypeName != null)
-        {
-            foreach (var allowInType in allowRuntimeTypeInTypes)
-            {
-                if (declaringTypeName == allowInType)
-                    return true;
-            }
-        }
-            
         return false;
     }
 
     public static void AssertAllowedRuntimeType(Type type)
     {
-        if (!ShouldAllowRuntimeType(type))
-            throw new NotSupportedException($"{type.Name} is not an allowed Runtime Type. Whitelist Type with [RuntimeSerializable], [DataContract] or IRuntimeSerializable, see: https://docs.servicestack.net/json-format#runtime-type-whitelist");
+        var disallowedType = FindDisallowedRuntimeType(type);
+        if (disallowedType != null)
+            throw new NotSupportedException($"{disallowedType.Name} is not an allowed Runtime Type. Whitelist Type with [RuntimeSerializable], [DataContract] or IRuntimeSerializable, see: https://docs.servicestack.net/json-format#runtime-type-whitelist");
     }
 }
 

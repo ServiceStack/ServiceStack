@@ -114,3 +114,11 @@ This document details security vulnerabilities identified and remediated in `Ser
 - **Severity**: Low / Correctness (Path Canonicalization)
 - **Description**: `PathUtils.ResolvePaths` did not distinguish between rooted and relative paths during `..` resolution. In some cases, consecutive `..` segments could incorrectly cancel preceding relative segments or allow traversal past root.
 - **Change**: Updated `ResolvePaths` to prevent rooted paths and URLs from traversing above their root while properly preserving legitimate leading relative `..` segments.
+
+---
+
+## 13. Runtime Type Allowlist Bypass with Generic Type Arguments
+- **Severity**: High (Deserialization of Untrusted Data)
+- **Description**: The runtime type allowlist only checked the outer type in `__type`. Allowed generic types like `QueryResponse<T>` and `Message<T>` could be used to create and populate any type by using it as a type argument, e.g. `QueryResponse<Process>`.
+- **Change**: `JsWriter.ShouldAllowRuntimeType` now also checks generic type arguments, including those nested in arrays, collections and other generic types. Simple types, `object` and interfaces are allowed as type arguments, as the runtime type of `object` and interface values is checked when they're deserialized. `TypeAccessor.ExtractType` now also checks the allowlist.
+- **Behavior change**: Generic types resolved from `__type` are rejected when they have a type argument that isn't allowed. Annotate it with `[DataContract]` or `[RuntimeSerializable]`, or allow it with `JsConfig.AllowRuntimeType`. `__type` info that matches the declared type is now always accepted, as it doesn't change which type is created.

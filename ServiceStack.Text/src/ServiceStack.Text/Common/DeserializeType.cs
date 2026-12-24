@@ -330,6 +330,8 @@ internal class TypeAccessor
 
             if (type == null)
                 Tracer.Instance.WriteWarning("Could not find type: " + typeName);
+            else
+                JsWriter.AssertAllowedRuntimeType(type);
 
             return type;
         }
