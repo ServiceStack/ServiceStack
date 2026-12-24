@@ -150,7 +150,7 @@ public class GenerateCrudServicesTests
         // expectedApis.PrintDump();
 
         // APIs of other fixtures in this assembly
-        var exclude = new []{ nameof(QueryCaseInsensitiveOrderBy), nameof(QuerySchemaDiffCategories), nameof(QuerySchemaDiffProducts) };
+        var exclude = new []{ nameof(QueryCaseInsensitiveOrderBy), nameof(QuerySchemaDiffCategories), nameof(QuerySchemaDiffProducts), nameof(QueryRefParamCustomers) };
         var apisWithTableNames = HostContext.AppHost.Metadata.GetOperationDtos()
             .Select(x => x.Name)
             .Where(x => NorthwindTables.Any(table => x.Contains(table) || x.Contains(Words.Pluralize(table)))
