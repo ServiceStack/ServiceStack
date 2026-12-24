@@ -115,6 +115,28 @@ public class ParameterizedSubSelectTests(DialectContext context) : OrmLiteProvid
     }
 
     [Test]
+    public async Task LoadSelect_with_limits_loads_ReferenceFields()
+    {
+        using var db = OpenDb();
+        string name = ParamRef(1);
+        SqlExpression<SubSelectCustomer> Query() => db.From<SubSelectCustomer>().Where(x => x.Name == name || x.Name == "bob");
+
+        AssertCustomer(db.LoadSelect(Query().OrderBy(x => x.Id).Limit(1)), 1);
+        AssertCustomer(db.LoadSelect(Query().OrderByDescending(x => x.Id).Limit(1)), 2);
+        AssertCustomer(db.LoadSelect(Query().OrderBy(x => x.Id).Limit(1, 1)), 2);
+        AssertCustomer(await db.LoadSelectAsync(Query().OrderByDescending(x => x.Id).Limit(1)), 2);
+        AssertCustomer(await db.LoadSelectAsync(Query().OrderBy(x => x.Id).Limit(1, 1)), 2);
+
+        var results = db.LoadSelect(Query().Limit(10));
+        Assert.That(results.OrderBy(x => x.Id).Map(x => x.CityName), Is.EqualTo(new[] { "Oslo", "Cork" }));
+
+        var joined = db.From<SubSelectCustomer>()
+            .Join<SubSelectOrder>((c, o) => c.Id == o.SubSelectCustomerId && o.Item == "pen")
+            .OrderBy(x => x.Id).Limit(10);
+        AssertCustomer(db.LoadSelect(joined), 2);
+    }
+
+    [Test]
     public void LoadSelect_does_not_inline_values_in_any_reference_query()
     {
         using var db = OpenDb();

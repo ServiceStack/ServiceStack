@@ -111,7 +111,20 @@ namespace ServiceStack.OrmLite.Support
         {
             dbCmd.SetParameters(subSqlParams);
             return dbCmd.AddFilterCondition(fieldRef.RefModel,
-                dialectProvider.GetFieldReferenceSql(subSql, fieldDef, fieldRef));
+                dialectProvider.GetFieldReferenceSql(GetFieldReferenceSubSql(fieldRef), fieldDef, fieldRef));
+        }
+
+        // GetFieldReferenceSql() replaces the columns selected in the sub select, which isn't valid for queries with
+        // limits that use TOP or are wrapped in another query, so select from the rows matching their ids instead
+        private string GetFieldReferenceSubSql(FieldReference fieldRef)
+        {
+            var fromDef = q.ModelDef;
+            var hasLimit = q.Rows != null || q.Offset != null;
+            if (!hasLimit || fromDef.FieldDefinitions.All(x => x.FieldName != fieldRef.RefIdFieldDef.FieldName))
+                return subSql;
+
+            var pk = dialectProvider.GetQuotedColumnName(fromDef.PrimaryKey);
+            return $"SELECT {pk} FROM {dialectProvider.GetQuotedTableName(fromDef)} WHERE {pk} IN ({subSql})";
         }
 
         protected Dictionary<object, object> CreateRefMap()
