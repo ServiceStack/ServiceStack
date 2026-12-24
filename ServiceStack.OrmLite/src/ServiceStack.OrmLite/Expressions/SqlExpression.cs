@@ -751,15 +751,18 @@ namespace ServiceStack.OrmLite
 
         public virtual SqlExpression<T> WhereExists(ISqlExpression subSelect)
         {
-            var sql = subSelect.ToSelectStatement(QueryType.Select);
-            var mergedSql = DialectProvider.MergeParamsIntoSql(sql, subSelect.Params);
-            return AppendToWhere("AND", FormatFilter($"EXISTS ({mergedSql})"));
+            return AppendToWhere("AND", $"EXISTS ({ToParameterizedSubSelect(subSelect)})");
         }
         public virtual SqlExpression<T> WhereNotExists(ISqlExpression subSelect)
         {
-            var sql = subSelect.ToSelectStatement(QueryType.Select);
-            var mergedSql = DialectProvider.MergeParamsIntoSql(sql, subSelect.Params);
-            return AppendToWhere("AND", FormatFilter($"NOT EXISTS ({mergedSql})"));
+            return AppendToWhere("AND", $"NOT EXISTS ({ToParameterizedSubSelect(subSelect)})");
+        }
+
+        // Adds the sub select's params to this query instead of inlining their values in its SQL
+        private string ToParameterizedSubSelect(ISqlExpression subSelect)
+        {
+            var sql = subSelect.ToSelectStatement(QueryType.Select); // can add params
+            return AddRenamedParams(subSelect.Params, sql);
         }
         
         private LambdaExpression originalLambda;
@@ -1761,7 +1764,8 @@ namespace ServiceStack.OrmLite
         }
 
         /// <summary>
-        /// Merge params into an encapsulated SQL Statement with embedded param values
+        /// Merge params into an encapsulated SQL Statement with embedded param values, e.g. for logging or scripts.
+        /// Prefer executing <see cref="ToSelectStatement()"/> with this query's <see cref="Params"/>.
         /// </summary>
         public virtual string ToMergedParamsSelectStatement()
         {

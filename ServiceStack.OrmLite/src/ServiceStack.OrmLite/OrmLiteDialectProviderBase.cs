@@ -23,6 +23,7 @@ using System.Threading.Tasks;
 using ServiceStack.DataAnnotations;
 using ServiceStack.Logging;
 using ServiceStack.OrmLite.Converters;
+using ServiceStack.OrmLite.Support;
 using ServiceStack.Text;
 using ServiceStack.Script;
 
@@ -1557,28 +1558,41 @@ public abstract class OrmLiteDialectProviderBase<TDialect>
         return to;
     }
 
+    /// <summary>
+    /// Whether string literals can escape quotes with a backslash, e.g. 'it\'s'
+    /// </summary>
+    protected virtual bool HasBackslashEscapes => false;
+
+    /// <summary>
+    /// Replace the params in the SQL with their quoted values, e.g. to log or export a statement. Queries should be
+    /// executed with db params instead.
+    /// Params are replaced in a single pass that doesn't look inside string literals, quoted names or comments, so the
+    /// text of an inlined value is never treated as a param.
+    /// </summary>
     public virtual string MergeParamsIntoSql(string sql, IEnumerable<IDbDataParameter> dbParams)
     {
+        if (string.IsNullOrEmpty(sql))
+            return sql;
+
+        var values = new Dictionary<string, string>();
         foreach (var dbParam in dbParams)
         {
-            var quotedValue = dbParam.Value != null
+            values[SqlParamMerger.StripPrefix(dbParam.ParameterName, ParamString)] = dbParam.Value != null
                 ? GetQuotedValue(dbParam.Value, dbParam.Value.GetType())
                 : "null";
-
-            var pattern = dbParam.ParameterName + @"(,|\s|\)|$)";
-            var replacement = quotedValue.Replace("$", "$$") + "$1";
-            sql = Regex.Replace(sql, pattern, replacement);
         }
-        return sql;
+        return values.Count > 0
+            ? SqlParamMerger.Merge(sql, values, ParamString, HasBackslashEscapes)
+            : sql;
     }
 
-    //Load Self Table.RefTableId PK
+    //Load Self Table.RefTableId PK. The SQL returned references the params in refQ.Params
     public virtual string GetRefSelfSql<From>(SqlExpression<From> refQ, ModelDefinition modelDef, FieldDefinition refSelf, ModelDefinition refModelDef, FieldDefinition refId)
     {
         refQ.Select(this.GetQuotedColumnName(modelDef, refSelf));
         refQ.OrderBy().ClearLimits(); //clear any ORDER BY or LIMIT's in Sub Select's
 
-        var subSqlRef = refQ.ToMergedParamsSelectStatement();
+        var subSqlRef = refQ.ToSelectStatement(QueryType.Select);
 
         var sqlRef = $"SELECT {GetColumnNames(refModelDef)} " +
                      $"FROM {GetQuotedTableName(refModelDef)} " +

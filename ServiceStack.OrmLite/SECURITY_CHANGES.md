@@ -149,3 +149,14 @@ The original 10.4.0 SBOMs, hashes and frozen resolutions remain unchanged. Their
   - `QuoteSchema` and SQL Server's `Sequence()` quoted multi-part schemas (e.g. `db.dbo`) by inserting `"."` and relying on `GetQuotedName` not escaping quotes. After the escaping fix in #3 this produced the single, invalid identifier `"db"".""dbo"`.
 - **Change**:
   - Added `QuoteSchemaName()`, which quotes each schema part individually (`"db"."dbo"`).
+
+---
+
+## 13. SQL Injection from Inlined Sub Select Values (`LoadList`, `SqlExpression.WhereExists`, `MergeParamsIntoSql`)
+- **Severity**: Critical ([GHSA-6r3x-rgjg-r37c](https://github.com/ServiceStack/ServiceStack/security/advisories/GHSA-6r3x-rgjg-r37c))
+- **Description**:
+  - `LoadSelect` (used by AutoQuery), `WhereExists` and `WhereNotExists` inlined the values of their sub selects using `MergeParamsIntoSql`, which replaced one param at a time over the whole statement. A value containing the name of another param was itself replaced, which could end its string literal and have the other value parsed as SQL.
+- **Change**:
+  - The reference queries of `LoadSelect` and the sub selects of `WhereExists` / `WhereNotExists` now send their values as db params.
+  - `MergeParamsIntoSql` (still used to export or explain statements) replaces all params in a single pass that ignores string literals, quoted names and comments.
+- **Behavior change**: `LoadReferenceSelectFilter` and overrides of `GetRefSelfSql` now see param placeholders in the SQL instead of inlined values.

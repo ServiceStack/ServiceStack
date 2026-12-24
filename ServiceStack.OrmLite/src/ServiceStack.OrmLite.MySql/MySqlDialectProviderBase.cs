@@ -473,6 +473,8 @@ public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProvide
 		return (columns, expressions);
 	}
 
+	protected override bool HasBackslashEscapes => true;
+
 	public override string GetQuotedValue(string paramValue)
 	{
 		return "'" + paramValue.Replace("\\", "\\\\").Replace("'", @"\'") + "'";

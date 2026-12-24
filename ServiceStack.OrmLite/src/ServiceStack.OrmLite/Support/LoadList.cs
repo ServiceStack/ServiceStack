@@ -19,7 +19,9 @@ namespace ServiceStack.OrmLite.Support
         protected List<Into> parentResults;
         protected ModelDefinition modelDef;
         protected FieldDefinition[] fieldDefs;
+        // SQL of the parent query's ids, which references the params in subSqlParams
         protected string subSql;
+        protected List<IDbDataParameter> subSqlParams;
 
         public FieldDefinition[] FieldDefs => fieldDefs;
 
@@ -44,12 +46,13 @@ namespace ServiceStack.OrmLite.Support
             fieldDefs = modelDef.ReferenceFieldDefinitionsArray;
 
             var subQ = q.Clone();
-            var subQSql = dialectProvider.GetLoadChildrenSubSelect(subQ);
-            subSql = dialectProvider.MergeParamsIntoSql(subQSql, subQ.Params);
+            subSql = dialectProvider.GetLoadChildrenSubSelect(subQ);
+            subSqlParams = subQ.Params;
         }
 
         protected string GetRefListSql(ModelDefinition refModelDef, FieldDefinition refField)
         {
+            dbCmd.SetParameters(subSqlParams); // before AddFilterCondition() which adds its own params
             var sqlRef = $"SELECT {dialectProvider.GetColumnNames(refModelDef)} " +
                          $"FROM {dialectProvider.GetQuotedTableName(refModelDef)} " +
                          $"WHERE {dialectProvider.GetQuotedColumnName(refField)} " +
@@ -89,17 +92,27 @@ namespace ServiceStack.OrmLite.Support
             }
         }
 
-        protected string GetRefSelfSql(ModelDefinition modelDef, FieldDefinition refSelf, ModelDefinition refModelDef, FieldDefinition refId) => 
-            dbCmd.AddFilterCondition(refModelDef.ModelType,
-                dialectProvider.GetRefSelfSql(q.Clone(), modelDef, refSelf, refModelDef, refId));
+        protected string GetRefSelfSql(ModelDefinition modelDef, FieldDefinition refSelf, ModelDefinition refModelDef, FieldDefinition refId)
+        {
+            var refQ = q.Clone();
+            var sqlRef = dialectProvider.GetRefSelfSql(refQ, modelDef, refSelf, refModelDef, refId);
+            dbCmd.SetParameters(refQ.Params);
+            return dbCmd.AddFilterCondition(refModelDef.ModelType, sqlRef);
+        }
 
-        protected string GetRefFieldSql(ModelDefinition refModelDef, FieldDefinition refField) =>
-            dbCmd.AddFilterCondition(refModelDef.ModelType,
+        protected string GetRefFieldSql(ModelDefinition refModelDef, FieldDefinition refField)
+        {
+            dbCmd.SetParameters(subSqlParams);
+            return dbCmd.AddFilterCondition(refModelDef.ModelType,
                 dialectProvider.GetRefFieldSql(subSql, refModelDef, refField));
+        }
 
-        protected string GetFieldReferenceSql(FieldDefinition fieldDef, FieldReference fieldRef) =>
-            dbCmd.AddFilterCondition(fieldRef.RefModel,
+        protected string GetFieldReferenceSql(FieldDefinition fieldDef, FieldReference fieldRef)
+        {
+            dbCmd.SetParameters(subSqlParams);
+            return dbCmd.AddFilterCondition(fieldRef.RefModel,
                 dialectProvider.GetFieldReferenceSql(subSql, fieldDef, fieldRef));
+        }
 
         protected Dictionary<object, object> CreateRefMap()
         {
