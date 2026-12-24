@@ -420,7 +420,11 @@ namespace ServiceStack.Server.Tests.Auth
 
             JwtAuthProviderReaderTests.PopulateWithAdditionalMetadata(payload);
 
-            var jweToken = JwtAuthProvider.CreateEncryptedJweToken(payload, privateKey);
+            // External issuer signs the inner JWT (RS256), then wraps it as a Nested JWT (cty="JWT")
+            var innerJwt = JwtAuthProvider.CreateJwt(
+                JwtAuthProvider.CreateJwtHeader("RS256"), payload,
+                data => RsaUtils.Authenticate(data, privateKey, "SHA256", RsaKeyLengths.Bit2048));
+            var jweToken = JwtAuthProvider.CreateEncryptedJweToken(innerJwt, privateKey);
             var client = new JsonServiceClient(ListeningOn)
             {
                 BearerToken = jweToken

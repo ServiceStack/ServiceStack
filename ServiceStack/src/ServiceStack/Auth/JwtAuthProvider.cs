@@ -169,20 +169,23 @@ public class JwtAuthProvider : JwtAuthProviderReader, IAuthResponseFilter
 
         CreatePayloadFilter?.Invoke(jwtPayload, session);
 
+        var jwtHeader = CreateJwtHeader(HashAlgorithm, GetKeyId(req));
+        CreateHeaderFilter?.Invoke(jwtHeader, session);
+
+        var hashAlgorithm = GetHashAlgorithm(req);
+        var bearerToken = CreateJwt(jwtHeader, jwtPayload, hashAlgorithm);
+
         if (EncryptPayload)
         {
             var publicKey = GetPublicKey(req);
             if (publicKey == null)
                 throw new NotSupportedException("PublicKey is required to EncryptPayload");
 
-            return CreateEncryptedJweToken(jwtPayload, publicKey.Value);
+            // Wrap the signed JWS as a Nested JWT (cty="JWT") so the inner issuer signature
+            // can be cryptographically verified after the JWE is decrypted (GHSA-65rq-r5mm-rf75)
+            return CreateEncryptedJweToken(bearerToken, publicKey.Value);
         }
 
-        var jwtHeader = CreateJwtHeader(HashAlgorithm, GetKeyId(req));
-        CreateHeaderFilter?.Invoke(jwtHeader, session);
-
-        var hashAlgorithm = GetHashAlgorithm(req);
-        var bearerToken = CreateJwt(jwtHeader, jwtPayload, hashAlgorithm);
         return bearerToken;
     }
 
@@ -236,15 +239,37 @@ public class JwtAuthProvider : JwtAuthProviderReader, IAuthResponseFilter
         }
     }
 
-    public static string CreateEncryptedJweToken(JsonObject jwtPayload, RSAParameters publicKey)
+    /// <summary>
+    /// Create an Encrypted JWE Token that wraps an already signed JWT as a Nested JWT (<c>cty</c>="JWT").
+    /// The inner <paramref name="jwt"/> MUST be a signed JWS so its issuer can be cryptographically
+    /// verified after the JWE is decrypted. Uses RSA-OAEP Key Encryption and AES/128/CBC HMAC SHA256
+    /// Content Encryption.
+    /// </summary>
+    public static string CreateEncryptedJweToken(string jwt, RSAParameters publicKey) =>
+        CreateEncryptedJweToken(jwt.ToUtf8Bytes(), publicKey, cty: "JWT");
+
+    /// <summary>
+    /// Obsolete: encrypts an unsigned JSON payload with no inner issuer signature.
+    /// Tokens created this way are rejected by patched <see cref="JwtAuthProviderReader"/> instances
+    /// (GHSA-65rq-r5mm-rf75) because possessing the public key is not proof of issuer identity.
+    /// Sign a JWT first (e.g. with <see cref="CreateJwt"/>) and use the <c>string</c> overload.
+    /// </summary>
+    [Obsolete("Produces an unsigned JWE that patched JwtAuthProviderReader instances reject. " +
+              "Create a signed JWT and call CreateEncryptedJweToken(string, RSAParameters).")]
+    public static string CreateEncryptedJweToken(JsonObject jwtPayload, RSAParameters publicKey) =>
+        CreateEncryptedJweToken(jwtPayload.ToJson().ToUtf8Bytes(), publicKey, cty: null);
+
+    private static string CreateEncryptedJweToken(byte[] payloadBytes, RSAParameters publicKey, string cty)
     {
         //From: http://self-issued.info/docs/draft-ietf-jose-json-web-encryption-09.html#RSACBCExample
         var jweHeader = new JsonObject
         {
             { "alg", "RSA-OAEP" },
             { "enc", "A128CBC-HS256" },
-            { "kid", Convert.ToBase64String(publicKey.Modulus).Substring(0,3) },
         };
+        if (cty != null)
+            jweHeader["cty"] = cty;
+        jweHeader["kid"] = Convert.ToBase64String(publicKey.Modulus).Substring(0,3);
 
         var jweHeaderBase64Url = jweHeader.ToJson().ToUtf8Bytes().ToBase64UrlSafe();
 
@@ -272,7 +297,6 @@ public class JwtAuthProvider : JwtAuthProviderReader, IAuthResponseFilter
 
             var aad = jweHeaderBase64Url + "." + jweEncKeyBase64Url;
             var aadBytes = aad.ToUtf8Bytes();
-            var payloadBytes = jwtPayload.ToJson().ToUtf8Bytes();
 
             using (var cipherStream = MemoryStreamFactory.GetStream())
             using (var encrypter = aes.CreateEncryptor(cryptKey, iv))
