@@ -160,3 +160,13 @@ The original 10.4.0 SBOMs, hashes and frozen resolutions remain unchanged. Their
   - The reference queries of `LoadSelect` and the sub selects of `WhereExists` / `WhereNotExists` now send their values as db params.
   - `MergeParamsIntoSql` (still used to export or explain statements) replaces all params in a single pass that ignores string literals, quoted names and comments.
 - **Behavior change**: `LoadReferenceSelectFilter` and overrides of `GetRefSelfSql` now see param placeholders in the SQL instead of inlined values.
+
+---
+
+## 14. SQL Injection in MySQL String Literals with `NO_BACKSLASH_ESCAPES` (`MySqlDialectProviderBase.GetQuotedValue`)
+- **Severity**: Medium ([GHSA-6qx5-jww6-fq4m](https://github.com/ServiceStack/ServiceStack/security/advisories/GHSA-6qx5-jww6-fq4m))
+- **Description**:
+  - Quotes in inlined string values were escaped as `\'`. When the MySQL session's `sql_mode` includes `NO_BACKSLASH_ESCAPES` (not the default), the backslash is an ordinary character, so the quote ended the literal and the rest of the value was parsed as SQL. This affected APIs that inline values, e.g. `BulkInsert` with `BulkInsertMode.Sql`.
+- **Change**:
+  - Quotes are now escaped as `''`, which is a single quote in every `sql_mode`. Backslashes are still doubled, as required by the default mode.
+- **Known limitation**: with `NO_BACKSLASH_ESCAPES`, backslashes in inlined values are still stored doubled. This is safe, and doesn't affect values sent as db params.

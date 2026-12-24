@@ -17,6 +17,6 @@ public class SqlDialectTests(DialectContext context) : OrmLiteProvidersTestBase(
         Assert.That(dialect.SqlSpread(1, 2, 3), Is.EqualTo("1,2,3"));
         Assert.That(dialect.SqlSpread("A", "B", "C"), Is.EqualTo("'A','B','C'"));
         Assert.That(dialect.SqlSpread("A'B", "C\"D"), 
-            Is.EqualTo("'A''B','C\"D'").Or.EqualTo("'A\\'B','C\"D'")); //MySql
+            Is.EqualTo("'A''B','C\"D'"));
     }
 }

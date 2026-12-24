@@ -475,9 +475,10 @@ public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProvide
 
 	protected override bool HasBackslashEscapes => true;
 
+	// Quotes are escaped as '' since \' ends the literal when sql_mode has NO_BACKSLASH_ESCAPES
 	public override string GetQuotedValue(string paramValue)
 	{
-		return "'" + paramValue.Replace("\\", "\\\\").Replace("'", @"\'") + "'";
+		return "'" + paramValue.Replace("\\", "\\\\").Replace("'", "''") + "'";
 	}
 
 	public override string GetQuotedValue(object value, Type fieldType)
