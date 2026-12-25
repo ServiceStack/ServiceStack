@@ -57,6 +57,7 @@ public static class Plugins
     public const string RunAsAdmin = "runasadmin";
     public const string BackgroundJobs = "backgroundjobs";
     public const string AiChat = "aichat";
+    public const string Dev = "dev";
 
     public static void AddToAppMetadata(this IAppHost appHost, Action<AppMetadata> fn)
     {

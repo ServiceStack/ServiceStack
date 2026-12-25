@@ -148,6 +148,26 @@ public class Migrator
         return migrationTypes.FirstOrDefault();
     }
 
+    /// <summary>
+    /// The migrations that Run() would run next, without running them or changing the database
+    /// </summary>
+    public List<Type> GetPendingMigrations()
+    {
+        using var db = DbFactory.Open(ConfigureDb);
+        if (!db.TableExists<Migration>())
+            return MigrationTypes.ToList();
+
+        var runMigrations = db.Select(db.From<Migration>().OrderByDescending(x => x.Name));
+        var lastRun = runMigrations.FirstOrDefault()?.Name;
+        // Like Run(), migrations before the last one that was run are treated as completed
+        var pending = MigrationTypes.Any(x => x.Name == lastRun)
+            ? MigrationTypes.SkipWhile(x => x.Name != lastRun)
+            : MigrationTypes;
+        return pending
+            .Where(type => !runMigrations.Any(x => x.Name == type.Name && x.CompletedDate != null))
+            .ToList();
+    }
+
     public AppTaskResult Run() => Run(throwIfError:true);
     public AppTaskResult Run(bool throwIfError)
     {

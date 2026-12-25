@@ -16,6 +16,10 @@ See the [project index](../FEATURES.md#project-index), [unaccepted proposals](FE
 
 - [SERVER-829: safe archive retention](../ServiceStack.Server/plan/FEATURE-IMPROVEMENTS.md#server-829-safe-archive-retention) — ServiceStack.Server owns provider cleanup and regression coverage; ServiceStack.Jobs participates through shared monthly cutoff semantics. Accepted by the user on 2026-11-13; implemented in the working tree, release availability unconfirmed.
 
+- [CORE-013: development status endpoint](../ServiceStack/plan/FEATURE-IMPROVEMENTS.md#core-013-development-status-endpoint) — ServiceStack owns `DevFeature` and `/_dev`; ServiceStack.Common and ServiceStack.OrmLite supply Startup Task results and pending migrations. Accepted by the user on 2026-12-25; implemented for v10.6.2, not released.
+
+- [CORE-012: development request explain](../ServiceStack/plan/FEATURE-IMPROVEMENTS.md#core-012-development-request-explain) — ServiceStack owns it, under the same `/_dev` base path. Accepted by the user on 2026-12-25; not started.
+
 ## Project-owned accepted work
 
 - [RABBIT-002: RabbitMQ 4.3+ compatible output queue provisioning](../ServiceStack.RabbitMq/plan/FEATURE-IMPROVEMENTS.md#rabbit-002-rabbitmq-43-compatible-output-queue-provisioning) — accepted by the user on 2026-11-14; implemented in the working tree, release availability unconfirmed.

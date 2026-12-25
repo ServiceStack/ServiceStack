@@ -23,14 +23,14 @@ Value is potential benefit, effort is a relative design estimate, and confidence
 
 ## Agent-assisted development investigations
 
-Added 2026-12-25 from a review of this checkout and the local NetCoreTemplates. The maintainer has asked that features assisting AI agents **during development** be the priority for this group. All entries remain unaccepted. The test for inclusion is whether a proposal shortens or corrects the loop of edit, restart, call, diagnose and fix. Prefer plain HTTP, command-line and file interfaces that work with any agent, and add no build-time analyzers.
+Added 2026-12-25 from a review of this checkout and the local NetCoreTemplates. The maintainer has asked that features assisting AI agents **during development** be the priority for this group. CORE-012 and CORE-013 were accepted on 2026-12-25, the rest remain unaccepted. The test for inclusion is whether a proposal shortens or corrects the loop of edit, restart, call, diagnose and fix. Prefer plain HTTP, command-line and file interfaces that work with any agent, and add no build-time analyzers.
 
 ### Priority: assists agents during development, in suggested order
 
 | ID | Canonical proposal | Initial disposition | Relative effort | Customer evidence |
 | --- | --- | --- | --- | --- |
-| CORE-012 | [Development request explain](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-012-development-request-explain) | Investigate first | Medium | Not yet validated |
-| CORE-013 | [Development status endpoint](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-013-development-status-endpoint) | Investigate next, alongside CORE-007 | Small | Not yet validated |
+| CORE-012 | [Development request explain](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-012-development-request-explain) | Accepted; not started | Medium | Not yet validated |
+| CORE-013 | [Development status endpoint](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-013-development-status-endpoint) | Accepted; implemented, not released | Small | Not yet validated |
 | CORE-007 | [Headless project checks with machine-readable results](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-007-headless-project-checks-with-machine-readable-results) | Investigate next | Small–medium | Not yet validated |
 | CORE-010 | [Verified, versioned agent guidance for templates](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-010-verified-versioned-agent-guidance-for-templates) | Investigate next | Small–medium | Not yet validated |
 | CORE-008 | [Integration test kit for the configured application](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-008-integration-test-kit-for-the-configured-application) | Investigate next with one template | Medium | Not yet validated |
