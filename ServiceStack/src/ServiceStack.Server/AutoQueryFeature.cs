@@ -1437,6 +1437,13 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
             AppendUntypedQueries(q, dynamicParams, defaultTerm, options, aliases);
         }
 
+#if NET8_0_OR_GREATER
+        if (DevFeature.Current is {} dev && options != null && req != null)
+        {
+            ReportIgnoredFilters(dev, q, dto, dynamicParams, options, aliases, req);
+        }
+#endif
+
         if (defaultTerm == "OR" && q.WhereExpression == null)
         {
             q.Where("1=0"); //Empty OR queries should be empty
@@ -1632,6 +1639,60 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
             AddCondition(q, defaultTerm, quotedColumn, value, implicitQuery);
         }
     }
+
+#if NET8_0_OR_GREATER
+    /// <summary>
+    /// Report filters in the request that had no effect, as its unfiltered results look like the filter worked
+    /// </summary>
+    private static void ReportIgnoredFilters(DevFeature dev, SqlExpression<From> q, IQueryDb dto, Dictionary<string, string> dynamicParams,
+        IAutoQueryOptions options, Dictionary<string, string> aliases, IRequest req)
+    {
+        void Report(string name, string reason) =>
+            dev.AddRequestAttention(new(DevAttention.Warning, "request", $"{req.Verb} {req.PathInfo} ignored '{name}': {reason}") {
+                Hint = $"Its results are not filtered by '{name}'. If that's intended, add it to AutoQueryFeature.IgnoreProperties",
+            });
+
+        var noMatch = $"no matching field in {typeof(From).Name} or AutoQuery convention";
+        bool CanIgnore(string name) => options.IgnoreProperties?.Contains(name) == true;
+
+        // Custom implementations and Query Filters can use properties that AutoQuery doesn't
+        var dtoType = dto.GetType();
+        var onlyUsesAutoQuery = HostContext.Metadata.GetOperation(dtoType)?.ServiceType?.Assembly.IsDynamic == true
+            && (options as AutoQuery)?.QueryFilters?.Keys.Any(x => x.IsAssignableFrom(dtoType)) != true;
+        if (onlyUsesAutoQuery)
+        {
+            foreach (var entry in PropertyGetters)
+            {
+                var name = entry.Key;
+                if (CanIgnore(name) || typeof(QueryBase).GetProperty(name) != null || Meta.PopulateAttrs.Any(x => x.Field == name))
+                    continue;
+
+                // Properties that aren't nullable have a value when they're not in the request
+                var value = entry.Value(dto);
+                var type = typeof(QueryModel).GetProperty(name)?.PropertyType;
+                if (value == null || (type is { IsValueType: true } && value.Equals(type.GetDefaultValue())))
+                    continue;
+
+                var fieldName = QueryFieldMap.TryGetValue(name, out var attr) && attr.Field != null ? attr.Field : name;
+                if (GetQueryMatch(q, fieldName, options, aliases) == null)
+                    Report(name, noMatch);
+            }
+        }
+
+        foreach (var key in dynamicParams.Keys)
+        {
+            var name = key.LeftPart('#');
+            if (CanIgnore(name) || typeof(QueryModel).GetPublicProperties().Any(x =>
+                    name.EqualsIgnoreCase(x.FirstAttribute<DataMemberAttribute>()?.Name)))
+                continue;
+
+            if (GetQueryMatch(q, name, options, aliases) == null)
+                Report(name, noMatch);
+            else if (!options.EnableUntypedQueries)
+                Report(name, $"it's not a property of {dtoType.Name} and EnableUntypedQueries is disabled");
+        }
+    }
+#endif
 
     private static void AddCondition(SqlExpression<From> q, string defaultTerm, string quotedColumn, object? value, QueryDbFieldAttribute? implicitQuery)
     {

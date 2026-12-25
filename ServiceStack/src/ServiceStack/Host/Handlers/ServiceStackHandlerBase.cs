@@ -266,6 +266,9 @@ public abstract class ServiceStackHandlerBase : HttpAsyncTaskHandler
                     var op = appHost?.Metadata.GetOperation(requestType);
                     if (op?.UseSystemJson != null && op.UseSystemJson.HasFlag(UseSystemJson.Request) && MimeTypes.MatchesContentType(contentType, MimeTypes.Json))
                     {
+                        if (DevFeature.Current is {} dev)
+                            return await dev.DeserializeJsonAsync(httpReq, requestType).ConfigAwaitNetCore();
+
                         var instance = await System.Text.Json.JsonSerializer.DeserializeAsync(httpReq.InputStream, requestType, TextConfig.SystemJsonOptions).ConfigAwait();
                         return instance;
                     }

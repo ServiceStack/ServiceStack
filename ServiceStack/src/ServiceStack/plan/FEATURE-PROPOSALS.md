@@ -32,7 +32,7 @@ Reviewed the request/command pipeline, native metadata generation and schema rou
 | [CORE-009](#core-009-development-only-diagnostics-mcp-server) | Development-only diagnostics MCP server | Later, as a thin adapter over CORE-012 and CORE-013 | High for coding agents diagnosing a running app; low for other users. / Medium; mostly adapters, with a strict exposure policy. |
 | [CORE-010](#core-010-verified-versioned-agent-guidance-for-templates) | Verified, versioned agent guidance for templates | Investigate next | High for applications developed with coding agents. / Small–medium. |
 | [CORE-011](#core-011-experimental-webmcp-registration-for-auto-components) | Experimental WebMCP registration for Auto components | Later; wait for wider browser support | Speculative: lets browser agents use forms and grids through typed tools. / Small for a prototype. |
-| [CORE-012](#core-012-development-request-explain) | Development request explain | Accepted; not started | High: puts the reason for a wrong result in the response a coding agent or developer is already reading. / Medium; most of the data exists in ProfilingFeature. |
+| [CORE-012](#core-012-development-request-explain) | Development request explain | Accepted; implemented, not released | High: puts the reason for a wrong result in the response a coding agent or developer is already reading. / Medium; most of the data exists in ProfilingFeature. |
 | [CORE-013](#core-013-development-status-endpoint) | Development status endpoint | Accepted; implemented, not released | High for coding agents and scripts working against `dotnet watch`. / Small. |
 | CORE-003 | Correlated operational view | Closed: substantially covered by current implementation | Preserve ID; no new work accepted |
 
@@ -531,7 +531,7 @@ React and Vue component libraries are separate repositories and would own the im
 
 ## CORE-012: Development request explain
 
-Accepted 2026-12-25 and moved to [FEATURE-IMPROVEMENTS.md](FEATURE-IMPROVEMENTS.md#core-012-development-request-explain). Status: Accepted, not started.
+Accepted 2026-12-25 and moved to [FEATURE-IMPROVEMENTS.md](FEATURE-IMPROVEMENTS.md#core-012-development-request-explain). Status: Implemented with a narrower scope, not released.
 
 ## CORE-013: Development status endpoint
 

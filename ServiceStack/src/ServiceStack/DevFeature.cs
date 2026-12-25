@@ -11,6 +11,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -24,10 +25,13 @@ using ServiceStack.Web;
 namespace ServiceStack;
 
 /// <summary>
-/// Info about the running App for developers and AI Agents, with all endpoints under a single base path:
+/// Tells AI Agents what they need to know about the running App, with all endpoints under a single base path.
+/// Responses only include what an Agent would act on:
 /// <para>/_dev - lists the available endpoints</para>
-/// <para>/_dev/status - what needs attention and which build is running</para>
-/// Only registered in the Development environment, irrespective of DebugMode, and only answers local requests.
+/// <para>/_dev/status - what needs attention and whether the latest change is running</para>
+/// Enable it before UseServiceStack() with:
+/// <para>if (app.Environment.IsDevelopment()) app.UseDevFeature();</para>
+/// It does nothing in other environments, irrespective of DebugMode, and only answers local requests.
 /// </summary>
 public class DevFeature : IPlugin, Model.IHasStringId
 {
@@ -49,35 +53,45 @@ public class DevFeature : IPlugin, Model.IHasStringId
     public Dictionary<string, Func<IEnumerable<DevAttention>>> Checks { get; } = new();
 
     /// <summary>
-    /// How many distinct request errors to remember
+    /// How many distinct request errors and warnings to remember
     /// </summary>
-    public int MaxRequestErrors { get; set; } = 20;
+    public int MaxRequestAttention { get; set; } = 20;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
-        WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private readonly List<DevAttention> requestErrors = [];
+    private readonly List<DevAttention> requestAttention = [];
     private readonly DateTime processStartedAt = DateTime.UtcNow;
 
     public DevFeature()
     {
-        Endpoints["status"] = new("What needs attention, and which build of the App is running",
+        Endpoints["status"] = new("What needs attention, and whether the latest change is running",
             _ => Task.FromResult<object>(GetStatus()));
     }
+
+    /// <summary>
+    /// The registered plugin, or null when it's not available, i.e. outside of Development
+    /// </summary>
+    public static DevFeature? Current { get; private set; }
 
     public void Register(IAppHost appHost)
     {
         if (!appHost.IsDevelopmentEnvironment())
+        {
+            LogManager.GetLogger(GetType()).Warn($"{nameof(DevFeature)} is only available in Development, {BasePath} is not enabled");
             return;
+        }
 
         if (((IAppHostNetCore)appHost).App is not IEndpointRouteBuilder routeBuilder)
         {
             LogManager.GetLogger(GetType()).Warn($"{nameof(DevFeature)} requires a WebApplication, {BasePath} is not available");
             return;
         }
+
+        Current = this;
+        appHost.OnDisposeCallbacks.Add(_ => Current = null);
 
         appHost.ServiceExceptionHandlers.Add((req, _, ex) => {
             AddRequestError(req, ex);
@@ -160,12 +174,6 @@ public class DevFeature : IPlugin, Model.IHasStringId
         var appHost = HostContext.AssertAppHost();
         var startupTasks = StartupTasks.Instance;
         var runsStartupTasks = appHost.Config.DebugMode && startupTasks?.Tasks.Count > 0;
-        var assemblies = GetAppAssemblies(appHost).Map(x => {
-            var path = x.Location;
-            return new DevAssembly(x.GetName().Name!, x.ManifestModule.ModuleVersionId,
-                File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null);
-        });
-
         var attention = new List<DevAttention>();
         attention.AddRange(appHost.StartUpErrors.Map(x => ToAttention("startup", x)));
         attention.AddRange(appHost.AsyncErrors.Map(x => ToAttention("async", x)));
@@ -187,12 +195,12 @@ public class DevFeature : IPlugin, Model.IHasStringId
                 new DevAttention(DevAttention.Error, "dtos", $"Could not update DTOs: {x.Value}") { At = x.Key }));
         }
 
-        foreach (var assembly in assemblies.Where(x => x.BuiltAt > processStartedAt))
+        foreach (var assembly in GetAppAssemblies(appHost))
         {
-            attention.Add(new(DevAttention.Warning, "build", $"{assembly.Name} was rebuilt after the App started") {
-                Hint = "Restart the App to run the latest build",
-                LastSeen = assembly.BuiltAt,
-            });
+            if (File.Exists(assembly.Location) && File.GetLastWriteTimeUtc(assembly.Location) > processStartedAt)
+                attention.Add(new(DevAttention.Warning, "build", $"{assembly.GetName().Name} was rebuilt after the App started") {
+                    Hint = "Restart the App to run the latest build",
+                });
         }
 
         foreach (var check in Checks)
@@ -211,29 +219,18 @@ public class DevFeature : IPlugin, Model.IHasStringId
             }
         }
 
-        lock (requestErrors)
+        lock (requestAttention)
         {
-            attention.AddRange(requestErrors.OrderByDescending(x => x.LastSeen).Select(x => x.Clone()));
+            attention.AddRange(requestAttention.OrderByDescending(x => x.LastSeen).Select(x => x.Clone()));
         }
 
         return new DevStatus {
             Ok = attention.All(x => x.Severity != DevAttention.Error),
             Ready = appHost.HasStarted && (!runsStartupTasks || startupTasks!.CompletedAt != null),
+            StartedAt = appHost.StartedAt,
+            HotReloadedAt = HotReloadHandler.UpdatedAt,
+            ContentRoot = appHost.GetHostingEnvironment().ContentRootPath,
             Attention = attention,
-            App = new() {
-                Name = appHost.ServiceName,
-                Environment = appHost.GetHostingEnvironment().EnvironmentName,
-                StartedAt = appHost.StartedAt,
-                HotReloadedAt = HotReloadHandler.UpdatedAt,
-                ProcessId = Environment.ProcessId,
-                ContentRoot = appHost.GetHostingEnvironment().ContentRootPath,
-                Assemblies = assemblies,
-            },
-            Dtos = dtos == null ? null : new() {
-                Updated = dtos.Updated,
-                Unchanged = dtos.Unchanged,
-                Skipped = dtos.Skipped,
-            },
         };
     }
 
@@ -260,30 +257,121 @@ public class DevFeature : IPlugin, Model.IHasStringId
 
             var error = new DevAttention(DevAttention.Error, "request", $"{req.Verb} {req.PathInfo} failed with {ex.GetType().Name}: {ex.Message}") {
                 At = GetAppFrame(ex),
-                TraceId = req.GetTraceId(),
                 LastSeen = DateTime.UtcNow,
-                Count = 1,
             };
-            lock (requestErrors)
-            {
-                var existing = requestErrors.FirstOrDefault(x => x.Message == error.Message && x.At == error.At);
-                if (existing != null)
-                {
-                    existing.Count++;
-                    existing.TraceId = error.TraceId;
-                    existing.LastSeen = error.LastSeen;
-                    return;
-                }
-                requestErrors.Add(error);
-                if (requestErrors.Count > MaxRequestErrors)
-                    requestErrors.Remove(requestErrors.MinBy(x => x.LastSeen)!);
-            }
+            AddRequestAttention(error);
         }
         catch (Exception e)
         {
             LogManager.GetLogger(GetType()).Warn($"Could not record request error: {e.Message}", e);
         }
     }
+
+    /// <summary>
+    /// Report something about a request that needs attention, only the last of those with the same message is kept
+    /// </summary>
+    public void AddRequestAttention(DevAttention item)
+    {
+        item.Source ??= "request";
+        item.LastSeen ??= DateTime.UtcNow;
+        lock (requestAttention)
+        {
+            requestAttention.RemoveAll(x => x.Message == item.Message && x.At == item.At);
+            requestAttention.Add(item);
+            // Keep errors over warnings
+            if (requestAttention.Count > MaxRequestAttention)
+                requestAttention.Remove(requestAttention.OrderBy(x => x.Severity == DevAttention.Error).ThenBy(x => x.LastSeen).First());
+        }
+    }
+
+    /// <summary>
+    /// Deserialize a JSON Request Body as normal, then report any of its properties that were ignored
+    /// </summary>
+    internal async Task<object?> DeserializeJsonAsync(IRequest req, Type requestType)
+    {
+        var options = TextConfig.SystemJsonOptions;
+        using var ms = new MemoryStream();
+        await req.InputStream.CopyToAsync(ms).ConfigAwait();
+        ms.Position = 0;
+        var dto = await System.Text.Json.JsonSerializer.DeserializeAsync(ms, requestType, options).ConfigAwait();
+
+        try
+        {
+            ms.Position = 0;
+            using var doc = await JsonDocument.ParseAsync(ms, new JsonDocumentOptions {
+                AllowTrailingCommas = options.AllowTrailingCommas,
+                CommentHandling = JsonCommentHandling.Skip,
+                MaxDepth = options.MaxDepth,
+            }).ConfigAwait();
+
+            var ignored = new Dictionary<string, Type>();
+            FindIgnoredProperties(doc.RootElement, requestType, "", options, ignored);
+            foreach (var entry in ignored)
+            {
+                AddRequestAttention(new(DevAttention.Warning, "request",
+                    $"{req.Verb} {req.PathInfo} ignored '{entry.Key}': not a property of {entry.Value.Name}") {
+                    Hint = "If that's intended, add its name to HostConfig.IgnoreWarningsOnPropertyNames",
+                });
+            }
+        }
+        catch (Exception e)
+        {
+            LogManager.GetLogger(GetType()).Warn($"Could not check for ignored properties: {e.Message}", e);
+        }
+        return dto;
+    }
+
+    private static void FindIgnoredProperties(JsonElement json, Type type, string path, JsonSerializerOptions options, Dictionary<string, Type> ignored)
+    {
+        if (json.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+            return;
+
+        // Types with custom converters have a Kind of None, their properties are unknown
+        var typeInfo = options.GetTypeInfo(type);
+        if (typeInfo.Kind == JsonTypeInfoKind.Object && json.ValueKind == JsonValueKind.Object)
+        {
+            if (typeInfo.PolymorphismOptions != null || typeInfo.Properties.Any(x => x.IsExtensionData))
+                return;
+
+            var comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var jsonProp in json.EnumerateObject())
+            {
+                var prop = typeInfo.Properties.FirstOrDefault(x => x.Name.Equals(jsonProp.Name, comparison));
+                if (prop == null)
+                {
+                    if (HostContext.Config.IgnoreWarningsOnPropertyNames?.Contains(jsonProp.Name) != true)
+                        ignored[path + jsonProp.Name] = type;
+                }
+                else if (prop.CustomConverter == null)
+                {
+                    FindIgnoredProperties(jsonProp.Value, prop.PropertyType, $"{path}{jsonProp.Name}.", options, ignored);
+                }
+            }
+        }
+        else if (typeInfo.Kind == JsonTypeInfoKind.Enumerable && json.ValueKind == JsonValueKind.Array)
+        {
+            var elementType = type.IsArray ? type.GetElementType() : GetGenericArgument(type, typeof(IEnumerable<>), 0);
+            if (elementType == null)
+                return;
+            foreach (var item in json.EnumerateArray())
+            {
+                FindIgnoredProperties(item, elementType, path.Length > 0 ? path.TrimEnd('.') + "[]." : "[].", options, ignored);
+            }
+        }
+        else if (typeInfo.Kind == JsonTypeInfoKind.Dictionary && json.ValueKind == JsonValueKind.Object)
+        {
+            var valueType = GetGenericArgument(type, typeof(IDictionary<,>), 1);
+            if (valueType == null)
+                return;
+            foreach (var jsonProp in json.EnumerateObject())
+            {
+                FindIgnoredProperties(jsonProp.Value, valueType, $"{path}{jsonProp.Name}.", options, ignored);
+            }
+        }
+    }
+
+    private static Type? GetGenericArgument(Type type, Type genericInterface, int index) => type.GetInterfaces().Append(type)
+        .FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == genericInterface)?.GetGenericArguments()[index];
 
     // The first frame in the App's own source code
     private static string? GetAppFrame(Exception ex)
@@ -307,6 +395,26 @@ public class DevFeature : IPlugin, Model.IHasStringId
     }
 
     private record DevIndex(Dictionary<string, string> Endpoints);
+}
+
+public static class DevFeatureExtensions
+{
+    /// <summary>
+    /// Enable /_dev for AI Agents, call it in Development before UseServiceStack():
+    /// <para>if (app.Environment.IsDevelopment()) app.UseDevFeature();</para>
+    /// </summary>
+    public static WebApplication UseDevFeature(this WebApplication app, Action<DevFeature>? configure = null)
+    {
+        if (ServiceStackHost.Instance != null)
+            throw new InvalidOperationException($"{nameof(UseDevFeature)}() needs to be called before UseServiceStack()");
+
+        var plugins = ServiceStackHost.InitOptions.Plugins;
+        var feature = plugins.OfType<DevFeature>().FirstOrDefault();
+        if (feature == null)
+            plugins.Add(feature = new DevFeature());
+        configure?.Invoke(feature);
+        return app;
+    }
 }
 
 /// <summary>
@@ -336,9 +444,10 @@ public class DevAttention(string severity, string? source, string message)
     /// The file it's in, with its line number if known
     /// </summary>
     public string? At { get; set; }
-    public string? TraceId { get; set; }
+    /// <summary>
+    /// When it last happened, compare with when the App was last changed to see if it still happens
+    /// </summary>
     public DateTime? LastSeen { get; set; }
-    public int? Count { get; set; }
 
     internal DevAttention Clone() => (DevAttention)MemberwiseClone();
 }
@@ -353,37 +462,15 @@ public class DevStatus
     /// Whether the App has started and its StartupTasks have finished
     /// </summary>
     public bool Ready { get; set; }
-    public List<DevAttention> Attention { get; set; } = [];
-    public DevApp App { get; set; } = null!;
-    public DevDtos? Dtos { get; set; }
-}
-
-public class DevApp
-{
-    public string? Name { get; set; }
-    public string? Environment { get; set; }
     public DateTime StartedAt { get; set; }
     /// <summary>
-    /// When .NET Hot Reload last changed the running App, which doesn't change its assemblies
+    /// When .NET Hot Reload last changed the running App
     /// </summary>
     public DateTime? HotReloadedAt { get; set; }
-    public int ProcessId { get; set; }
+    /// <summary>
+    /// Which copy of the App is running, e.g. when there are multiple worktrees
+    /// </summary>
     public string? ContentRoot { get; set; }
-    public List<DevAssembly> Assemblies { get; set; } = [];
-}
-
-/// <summary>
-/// A loaded assembly, its BuildId changes when it's compiled from different source code
-/// </summary>
-public record DevAssembly(string Name, Guid BuildId, DateTime? BuiltAt);
-
-/// <summary>
-/// The result of the last time the App updated its generated DTOs
-/// </summary>
-public class DevDtos
-{
-    public List<string> Updated { get; set; } = [];
-    public List<string> Unchanged { get; set; } = [];
-    public Dictionary<string, string> Skipped { get; set; } = [];
+    public List<DevAttention> Attention { get; set; } = [];
 }
 #endif

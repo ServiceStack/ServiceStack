@@ -20,11 +20,13 @@ After implementation, update FEATURES.md to describe the actual supported behavi
 
 Accepted by the user on 2026-12-25. Agreed with both records:
 
-- **One base path.** All development endpoints for agents and people live under `/_dev`, owned by one plugin, `DevFeature`. Later features add to it instead of registering their own routes.
+- **One base path.** All development endpoints for agents live under `/_dev`, owned by one plugin, `DevFeature`. Later features add to it instead of registering their own routes.
 - **Development environment only**, using `IsDevelopmentEnvironment()` and not `DebugMode` or Debug builds. Nothing is registered or collected in any other environment, and no setting overrides this.
+- **Enabled explicitly.** It is never on by default. Apps call `app.UseDevFeature()` in the Development section of `Program.cs`, before `UseServiceStack()`.
 - **Local requests only.**
 - **Not part of the App's API:** absent from metadata, API Explorer, OpenAPI and generated DTOs. Existing endpoints and responses do not change.
-- **Attention first.** The purpose is to report whatever in the running App needs a developer's or agent's attention.
+- **Attention first.** The purpose is to report whatever in the running App needs attention.
+- **For AI agents.** Responses only include what an agent would act on. Leave out information that is only of interest to people.
 
 ## CORE-013: Development status endpoint
 
@@ -33,6 +35,7 @@ Accepted by the user on 2026-12-25. Agreed with both records:
 - Owner: ServiceStack (`DevFeature`). Participants: ServiceStack.Common (`StartupTasks` records failures and completion) and ServiceStack.OrmLite (`Migrator.GetPendingMigrations()`, which is read-only).
 - Scope: `/_dev` and `/_dev/status`. Pending migrations are reported through a check the App adds to `DevFeature.Checks`, as ServiceStack does not reference OrmLite.
 - Deferred: the bounded wait for a newer start, results of successful Startup Tasks, and enabling it in templates, which needs a release containing `DevFeature`.
+- Left out as agents would not act on them: build IDs, process ID, environment, successful DTO results, trace IDs and error counts. A rebuild without a restart is reported under `attention` instead of by build identity.
 - Requires .NET 8+ and a `WebApplication` host.
 
 - Potential value: High for coding agents and scripts working against `dotnet watch`.
@@ -76,9 +79,13 @@ Hot Reload can change code without a restart or a new assembly on disk, so the r
 
 ## CORE-012: Development request explain
 
-- Status: Accepted, not started. To follow CORE-013.
-- Owner: ServiceStack. Participants: ServiceStack.Server and ServiceStack.Text.
-- Path: `/_dev/requests/{traceId}`, requested by adding a header to a normal API call.
+- Status: Implemented for v10.6.2; not yet released or used by a template.
+- Owner: ServiceStack. Participant: ServiceStack.Server.
+- Scope narrowed on 2026-12-25, as `/_dev` is for agents: report only input that was silently ignored, as warnings under `attention` in `/_dev/status`. That is AutoQuery filters that match nothing and unknown properties in JSON Request Bodies. It is always collected in Development, as nobody asks for an explanation of a response that looks right.
+- Dropped unless agents turn out to need them: SQL and timings, resolved user, failed auth rules, the request header and `/_dev/requests/{traceId}`. The original record below describes that wider scope.
+- AutoQuery: properties used by custom implementations or Query Filters are not reported, as they may use what AutoQuery does not. `AutoQueryFeature.IgnoreProperties` excludes intended ones. AutoQuery Data is not covered.
+- JSON: covers APIs that use System.Text.Json, the default with `MapEndpoints()` and in all templates, using its type metadata to match what is bound. No ServiceStack.Text hook is needed. Values that cannot be converted already fail with a 400 there, so are not reported. APIs using ServiceStack.Text for requests are not covered. `HostConfig.IgnoreWarningsOnPropertyNames` excludes intended ones.
+- Validation: `DevFeatureAutoQueryTests` and `DevFeatureTests` on .NET 10.
 
 - Potential value: High: puts the reason for a wrong result in the response a coding agent or developer is already reading.
 - Relative effort: Medium; most of the data exists in ProfilingFeature.

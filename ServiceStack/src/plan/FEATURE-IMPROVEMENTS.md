@@ -18,7 +18,7 @@ See the [project index](../FEATURES.md#project-index), [unaccepted proposals](FE
 
 - [CORE-013: development status endpoint](../ServiceStack/plan/FEATURE-IMPROVEMENTS.md#core-013-development-status-endpoint) — ServiceStack owns `DevFeature` and `/_dev`; ServiceStack.Common and ServiceStack.OrmLite supply Startup Task results and pending migrations. Accepted by the user on 2026-12-25; implemented for v10.6.2, not released.
 
-- [CORE-012: development request explain](../ServiceStack/plan/FEATURE-IMPROVEMENTS.md#core-012-development-request-explain) — ServiceStack owns it, under the same `/_dev` base path. Accepted by the user on 2026-12-25; not started.
+- [CORE-012: development request explain](../ServiceStack/plan/FEATURE-IMPROVEMENTS.md#core-012-development-request-explain) — ServiceStack owns it, reported through `/_dev/status`; ServiceStack.Server reports ignored AutoQuery filters. Accepted by the user on 2026-12-25 and narrowed to ignored input; implemented for v10.6.2, not released.
 
 ## Project-owned accepted work
 

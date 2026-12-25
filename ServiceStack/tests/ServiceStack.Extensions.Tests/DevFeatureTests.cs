@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.Serialization;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -23,8 +25,32 @@ public class DevFeatureFails : IGet, IReturn<EmptyResponse>
     public bool NotFound { get; set; }
 }
 
+public class DevFeatureOrder : IPost, IReturn<DevFeatureOrder>
+{
+    public string? Name { get; set; }
+    public int Qty { get; set; }
+    public DevFeatureContract? Contract { get; set; }
+    public DevFeatureItem? Item { get; set; }
+    public List<DevFeatureItem>? Items { get; set; }
+    public Dictionary<string, DevFeatureItem>? Map { get; set; }
+    public Dictionary<string, string>? Meta { get; set; }
+    public object? Any { get; set; }
+}
+[DataContract]
+public class DevFeatureContract
+{
+    [DataMember(Name = "alias")]
+    public string? Renamed { get; set; }
+}
+public class DevFeatureItem
+{
+    public string? Sku { get; set; }
+}
+
 public class DevFeatureServices : Service
 {
+    public object Post(DevFeatureOrder request) => request;
+
     public object Get(DevFeatureFails request) => request.NotFound
         ? throw HttpError.NotFound("expected")
         : throw new InvalidOperationException("dev boom");
@@ -46,7 +72,7 @@ public class DevFeatureTests(bool useEndpoints)
 
     class AppHost() : AppHostBase(nameof(DevFeatureTests), typeof(DevFeatureTests).Assembly);
 
-    private async Task StartAsync(string environment, bool debugMode = true, Action<DevFeature>? configure = null)
+    private async Task StartAsync(string environment, bool debugMode = true, Action<DevFeature>? configure = null, bool enable = true)
     {
         holdTasks = StartupTasks.Instance;
         StartupTasks.Instance = new StartupTasks();
@@ -57,12 +83,11 @@ public class DevFeatureTests(bool useEndpoints)
         // The AppHost scans the whole assembly, which has services with dependencies this host doesn't register
         builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = o.ValidateScopes = false);
         builder.Services.AddLogging(o => o.ClearProviders());
-        var feature = new DevFeature();
-        configure?.Invoke(feature);
-        builder.Services.AddPlugin(feature);
         builder.Services.AddServiceStack(typeof(DevFeatureTests).Assembly);
 
         var app = builder.Build();
+        if (enable)
+            app.UseDevFeature(configure);
         // What the templates' MapNotFoundToNode() does
         app.Use(async (ctx, next) => {
             await next();
@@ -80,6 +105,8 @@ public class DevFeatureTests(bool useEndpoints)
     [TearDown]
     public void TearDown()
     {
+        if (ServiceStackHost.Instance == null) // the test was ignored
+            return;
         AppHostBase.DisposeApp();
         StartupTasks.Instance = holdTasks!;
         try { File.Delete(dbPath); } catch (IOException) { /* still in use */ }
@@ -116,12 +143,9 @@ public class DevFeatureTests(bool useEndpoints)
         await StartAsync("Development");
         var status = await GetJsonAsync("/_dev/status");
         Assert.That(status.GetProperty("ready").GetBoolean());
-        var app = status.GetProperty("app");
-        Assert.That(app.GetProperty("processId").GetInt32(), Is.EqualTo(Environment.ProcessId));
-        var assembly = app.GetProperty("assemblies").EnumerateArray()
-            .First(x => x.GetProperty("name").GetString() == "ServiceStack.Extensions.Tests");
-        Assert.That(assembly.GetProperty("buildId").GetGuid(),
-            Is.EqualTo(typeof(DevFeatureTests).Module.ModuleVersionId));
+        Assert.That(status.GetProperty("startedAt").GetDateTime(), Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
+        Assert.That(status.EnumerateObject().Select(x => x.Name), Is.SubsetOf(
+            new[] { "ok", "ready", "startedAt", "hotReloadedAt", "contentRoot", "attention" }), "only what an Agent would act on");
         Assert.That(Attention(status, "build"), Is.Empty);
     }
 
@@ -138,8 +162,69 @@ public class DevFeatureTests(bool useEndpoints)
         var error = Attention(status, "request").Single();
         Assert.That(error.GetProperty("message").GetString(), Does.Contain("DevFeatureFails").And.Contain("dev boom"));
         Assert.That(error.GetProperty("at").GetString(), Does.Contain("DevFeatureTests.cs:"));
-        Assert.That(error.GetProperty("count").GetInt32(), Is.EqualTo(2));
+        Assert.That(error.TryGetProperty("lastSeen", out _));
     }
+
+    private async Task<(int Status, string Body)> PostAsync(string json, string path = "/api/DevFeatureOrder")
+    {
+        using var res = await client.PostAsync(path, new StringContent(json, Encoding.UTF8, "application/json"));
+        return ((int)res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<string[]> IgnoredAsync() => Attention(await GetJsonAsync("/_dev/status"), "request")
+        .Select(x => x.GetProperty("message").GetString()!.RightPart(' ').RightPart(' ')).Order().ToArray();
+
+    [Test]
+    public async Task Reports_unknown_JSON_properties_without_changing_the_response()
+    {
+        if (!useEndpoints) Assert.Ignore("Only for System.Text.Json, used by MapEndpoints()");
+        const string json = """
+            {"name":"a","quantity":2,"item":{"skew":"x"},"items":[{"sku":"1"},{"cost":1},{"cost":2}],"map":{"k":{"size":1}},"contract":{"renamed":"x"},"meta":{"x":"y"},"any":{"z":1}}
+            """;
+        await StartAsync("Development");
+        var response = await PostAsync(json);
+        Assert.That(await IgnoredAsync(), Is.EqualTo(new[] {
+            "ignored 'contract.renamed': not a property of DevFeatureContract",
+            "ignored 'item.skew': not a property of DevFeatureItem",
+            "ignored 'items[].cost': not a property of DevFeatureItem",
+            "ignored 'map.k.size': not a property of DevFeatureItem",
+            "ignored 'quantity': not a property of DevFeatureOrder",
+        }));
+
+        AppHostBase.DisposeApp();
+        await StartAsync("Development", enable: false);
+        Assert.That(response, Is.EqualTo(await PostAsync(json)));
+        Assert.That(response.Status, Is.EqualTo(200));
+        Assert.That(response.Body, Does.Contain("\"qty\":0").And.Contain("\"contract\":{}"), "reported properties were not bound");
+    }
+
+    [TestCase("""{"NAME":"a","qty":1,"contract":{"alias":"b"},"item":null,"items":[],"meta":{"any":"thing"},"any":{"x":[{"y":1}]}}""")]
+    [TestCase("{}")]
+    [TestCase("\uFEFF{\"name\":\"a\"}")]
+    [TestCase("""{"name":"a","jsconfig":"edv"}""")]
+    public async Task Does_not_report_known_JSON_properties(string json)
+    {
+        if (!useEndpoints) Assert.Ignore("Only for System.Text.Json, used by MapEndpoints()");
+        await StartAsync("Development");
+        Assert.That((await PostAsync(json)).Status, Is.EqualTo(200));
+        Assert.That(await IgnoredAsync(), Is.Empty);
+    }
+
+    [TestCase("""{"qty":"abc"}""")]
+    [TestCase("{not json")]
+    public async Task Invalid_JSON_still_fails_with_the_same_response(string json)
+    {
+        if (!useEndpoints) Assert.Ignore("Only for System.Text.Json, used by MapEndpoints()");
+        await StartAsync("Development");
+        var response = await PostAsync(json);
+        AppHostBase.DisposeApp();
+        await StartAsync("Development", enable: false);
+        Assert.That(response.Status, Is.EqualTo(400), response.Body);
+        Assert.That(WithoutStackTrace(response.Body), Is.EqualTo(WithoutStackTrace((await PostAsync(json)).Body)));
+    }
+
+    private static string WithoutStackTrace(string body) =>
+        System.Text.RegularExpressions.Regex.Replace(body, "\"stackTrace\":\"([^\"\\\\]|\\\\.)*\"", "");
 
     [Test]
     public async Task Reports_startup_failures()
@@ -197,6 +282,14 @@ public class DevFeatureTests(bool useEndpoints)
     {
         await StartAsync("Development");
         Assert.That(await client.GetStringAsync("/types/metadata.json"), Does.Not.Contain("_dev"));
+    }
+
+    [Test]
+    public async Task Is_not_enabled_by_default()
+    {
+        await StartAsync("Development", enable: false);
+        Assert.That(DevFeature.Current, Is.Null);
+        Assert.That(await client.GetStringAsyncOrBody("/_dev/status"), Is.EqualTo("<html>node</html>"));
     }
 
     [TestCase("Production")]

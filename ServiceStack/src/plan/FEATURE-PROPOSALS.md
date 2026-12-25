@@ -29,7 +29,7 @@ Added 2026-12-25 from a review of this checkout and the local NetCoreTemplates. 
 
 | ID | Canonical proposal | Initial disposition | Relative effort | Customer evidence |
 | --- | --- | --- | --- | --- |
-| CORE-012 | [Development request explain](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-012-development-request-explain) | Accepted; not started | Medium | Not yet validated |
+| CORE-012 | [Development request explain](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-012-development-request-explain) | Accepted; implemented, not released | Medium | Not yet validated |
 | CORE-013 | [Development status endpoint](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-013-development-status-endpoint) | Accepted; implemented, not released | Small | Not yet validated |
 | CORE-007 | [Headless project checks with machine-readable results](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-007-headless-project-checks-with-machine-readable-results) | Investigate next | Small–medium | Not yet validated |
 | CORE-010 | [Verified, versioned agent guidance for templates](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-010-verified-versioned-agent-guidance-for-templates) | Investigate next | Small–medium | Not yet validated |
