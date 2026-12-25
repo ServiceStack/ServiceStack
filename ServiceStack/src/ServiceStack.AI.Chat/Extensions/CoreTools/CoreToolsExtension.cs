@@ -51,7 +51,7 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
                     ["path"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["description"] = "Directory or file path to search (default is current working directory)",
+                        ["description"] = "Directory or file path to search, must be within the allowed directories. Relative paths are resolved from the first allowed directory, which is also the default.",
                     },
                     ["is_regex"] = new JsonObject
                     {
@@ -465,16 +465,25 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
         if (string.IsNullOrWhiteSpace(query))
             return "Error: query is required.";
 
-        var searchDir = path;
-        if (string.IsNullOrEmpty(searchDir))
+        // Always available to every user, so it can only search within the user's allowed directories
+        var allowedRoots = new List<string>();
+        foreach (var dir in Ctx.ResolveAllowedDirectories(c.User))
         {
-            var allowed = Ctx.ResolveAllowedDirectories(c.User);
-            searchDir = allowed.Count > 0 ? allowed[0] : Directory.GetCurrentDirectory();
+            try { allowedRoots.Add(ProjectsExplorer.PhysicalPath(dir)); }
+            catch (Exception e) when (e is HttpError or IOException or UnauthorizedAccessException) { /* unavailable directory */ }
         }
+        if (allowedRoots.Count == 0)
+            return "Error: No allowed directories are available to search.";
 
-        searchDir = Path.GetFullPath(Environment.ExpandEnvironmentVariables(searchDir));
+        // Compares physical paths, so links can't lead outside the allowed directories
+        bool IsAllowed(string target) => allowedRoots.Any(root => ProjectsExplorer.IsContained(target, root));
+
+        // Errors only include the path as requested to avoid disclosing the host's filesystem layout
+        var searchDir = string.IsNullOrEmpty(path) ? allowedRoots[0] : Path.GetFullPath(path, allowedRoots[0]);
+        if (!IsAllowed(searchDir))
+            return $"Error: Access denied, path '{path}' is not within the allowed directories.";
         if (!Directory.Exists(searchDir) && !File.Exists(searchDir))
-            return $"Error: Path '{searchDir}' does not exist.";
+            return $"Error: Path '{path}' does not exist.";
 
         Regex regex;
         try
@@ -495,6 +504,8 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
 
         void SearchFile(string filePath)
         {
+            if (!IsAllowed(filePath))
+                return;
             try
             {
                 using var stream = File.OpenRead(filePath);
@@ -561,6 +572,9 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
             foreach (var subDir in dirInfo.EnumerateDirectories().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
             {
                 if (subDir.Name.StartsWith('.') || IgnoredSearchDirs.Contains(subDir.Name))
+                    continue;
+                // Don't follow directory links, which can be circular or lead outside the allowed directories
+                if (subDir.LinkTarget != null || (subDir.Attributes & FileAttributes.ReparsePoint) != 0)
                     continue;
 
                 SearchDirectory(subDir.FullName, regex, filePattern, maxMatches, matches, baseDir, searchFile);

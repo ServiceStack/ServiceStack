@@ -194,7 +194,9 @@ public class GrepSearchTests
 
             var ext = new CoreToolsExtension();
             var feature = new ChatFeature();
+            feature.SetAllowedDirectories([tempDir]);
             var ctx = new ExtensionContext(feature, "core_tools");
+            ext.Ctx = ctx;
             ext.Install(ctx);
 
             var toolDef = ctx.GetToolDefinition("grep_search");
@@ -249,5 +251,132 @@ public class GrepSearchTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { /* best effort */ }
         }
+    }
+
+    const string Secret = "SECRET_MARKER";
+    string root = null!;
+    string alice = null!;
+    ChatFeature feature = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        root = Path.Combine(Path.GetTempPath(), "grep-allowed-" + Guid.NewGuid().ToString("n")[..8]);
+        alice = Path.Combine(root, "alice");
+        WriteFile("alice/docs/notes.txt", "alice MARKER note\n");
+        WriteFile("bob/notes.txt", $"bob {Secret}\n");
+        WriteFile("alice-other/notes.txt", $"sibling {Secret}\n");
+        WriteFile("appsettings.json", $"{{ \"Password\": \"{Secret}\" }}\n");
+
+        feature = new ChatFeature();
+        feature.SetAllowedDirectories([alice], "alice");
+        feature.SetAllowedDirectories([Path.Combine(root, "bob")], "bob");
+        var ext = new CoreToolsExtension { Ctx = new ExtensionContext(feature, "core_tools") };
+        ext.Install(ext.Ctx);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        try { Directory.Delete(root, recursive: true); } catch { /* best effort */ }
+    }
+
+    void WriteFile(string relativePath, string contents)
+    {
+        var path = Path.Combine(root, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, contents);
+    }
+
+    string Grep(string? path, string query = "MARKER", string? user = "alice")
+    {
+        var args = new System.Text.Json.Nodes.JsonObject { ["query"] = query };
+        if (path != null)
+            args["path"] = path;
+        return (string)feature.Tools.GetTool("grep_search")!.Handler(args, new ChatContext { User = user }).Result!;
+    }
+
+    [Test]
+    public void Grep_searches_within_allowed_directories()
+    {
+        var expected = "notes.txt:1: alice MARKER note";
+        Assert.That(Grep(null), Does.EndWith(expected));
+        Assert.That(Grep("docs"), Is.EqualTo(expected));
+        Assert.That(Grep("docs/notes.txt"), Is.EqualTo(expected));
+        Assert.That(Grep(alice), Does.EndWith(expected));
+        Assert.That(Grep(Path.Combine(alice, "docs", "notes.txt")), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Grep_denies_paths_outside_allowed_directories()
+    {
+        string[] paths = [
+            root,
+            Path.Combine(root, "bob"),
+            Path.Combine(root, "bob", "notes.txt"),
+            Path.Combine(root, "alice-other"),
+            Path.Combine(root, "missing"),
+            "..",
+            "../bob/notes.txt",
+            "docs/../../appsettings.json",
+        ];
+        foreach (var path in paths)
+        {
+            var result = Grep(path);
+            Assert.That(result, Does.StartWith("Error: Access denied"), path);
+            Assert.That(result, Does.Not.Contain(Secret), path);
+        }
+        Assert.That(Grep(Path.Combine(root, "bob"), user: "bob"), Does.Contain(Secret));
+    }
+
+    [Test]
+    public void Grep_does_not_expand_environment_variables()
+    {
+        var name = "GREP_TEST_" + Guid.NewGuid().ToString("n");
+        Environment.SetEnvironmentVariable(name, alice);
+        try
+        {
+            Assert.That(Grep($"%{name}%"), Is.EqualTo($"Error: Path '%{name}%' does not exist."));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
+    [Test]
+    public void Grep_does_not_disclose_physical_path_of_missing_paths()
+    {
+        Assert.That(Grep("no-such-entry"), Is.EqualTo("Error: Path 'no-such-entry' does not exist."));
+    }
+
+    [Test]
+    public void Grep_requires_an_allowed_directory()
+    {
+        feature.SetAllowedDirectories([], "nobody");
+        Assert.That(Grep(null, user: "nobody"), Does.StartWith("Error: No allowed directories"));
+        Assert.That(Grep(root, user: "nobody"), Does.StartWith("Error: No allowed directories"));
+    }
+
+    [Test]
+    public void Grep_does_not_follow_links_outside_allowed_directories()
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(alice, "linkdir"), Path.Combine(root, "bob"));
+            Directory.CreateSymbolicLink(Path.Combine(alice, "loop"), alice);
+            File.CreateSymbolicLink(Path.Combine(alice, "link.json"), Path.Combine(root, "appsettings.json"));
+        }
+        catch (Exception e) when (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Symbolic links require elevated privileges: " + e.Message);
+        }
+
+        var result = Grep(null);
+        Assert.That(result, Does.EndWith("notes.txt:1: alice MARKER note"));
+        Assert.That(result.Split('\n'), Has.Length.EqualTo(1));
+        Assert.That(Grep("linkdir"), Does.StartWith("Error: Access denied"));
+        Assert.That(Grep("linkdir/notes.txt"), Does.StartWith("Error: Access denied"));
+        Assert.That(Grep("link.json"), Does.StartWith("Error: Access denied"));
     }
 }
