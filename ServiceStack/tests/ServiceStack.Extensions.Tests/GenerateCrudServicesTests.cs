@@ -149,13 +149,12 @@ public class GenerateCrudServicesTests
         // "\nexpectedApis:".Print();
         // expectedApis.PrintDump();
 
-        // APIs of other fixtures in this assembly
-        var exclude = new []{ nameof(QueryCaseInsensitiveOrderBy), nameof(QuerySchemaDiffCategories), nameof(QuerySchemaDiffProducts), nameof(QueryRefParamCustomers) };
-        var apisWithTableNames = HostContext.AppHost.Metadata.GetOperationDtos()
+        // Only AutoGen APIs, not the APIs of other fixtures in this assembly
+        var apisWithTableNames = HostContext.AppHost.Metadata.RequestTypes
+            .Where(x => x.Assembly != GetType().Assembly)
             .Select(x => x.Name)
-            .Where(x => NorthwindTables.Any(table => x.Contains(table) || x.Contains(Words.Pluralize(table)))
-                && !exclude.Contains(x))
-            .ToList(); 
+            .Where(x => NorthwindTables.Any(table => x.Contains(table) || x.Contains(Words.Pluralize(table))))
+            .ToList();
         
         // "\napis:".Print();
         // apisWithTableNames.PrintDump();
