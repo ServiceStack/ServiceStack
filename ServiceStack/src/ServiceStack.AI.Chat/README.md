@@ -287,6 +287,18 @@ user's tools, and only admins can browse them in the workspace explorer or Git v
 *replaces* the baseline with that project's folder alone, so the model can only touch
 `App_Data/chat/user/<user>/projects/<folder>` for as long as it's active.
 
+### Fetching internal URLs
+
+`core_tools`' `fetch_url` is available to every user and fetches URLs from the server, so it only connects to
+public IP addresses. This also applies to redirects. It connects directly, without using the host's HTTP proxy.
+Use `AllowPrivateAddress` to allow trusted internal sites:
+
+```csharp
+ToolsConfig = new() {
+    AllowPrivateAddress = (host, ip) => host == "wiki.internal.example.org",
+}
+```
+
 ### Gemini File Search (RAG)
 
 `gemini` manages [Gemini File Search stores](https://ai.google.dev/api/file-search). Documents can be

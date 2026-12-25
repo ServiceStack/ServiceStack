@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -375,10 +376,44 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
 
     // ── Web / URL Fetching (port of fetch_url) ──
 
-    private static readonly HttpClient SharedHttpClient = new()
+    HttpClient? fetchClient;
+    HttpClient FetchClient => LazyInitializer.EnsureInitialized(ref fetchClient, CreateFetchClient);
+
+    HttpClient CreateFetchClient() => new(new SocketsHttpHandler
+    {
+        UseCookies = false, // shared by all users
+        UseProxy = false,   // a proxy would connect to addresses that ConnectAsync can't check
+        ConnectCallback = ConnectAsync,
+    })
     {
         Timeout = TimeSpan.FromSeconds(15)
     };
+
+    /// <summary>
+    /// Available to every user, so it can only connect to public addresses unless the host allows it.
+    /// Checks the addresses it connects to, so it also applies to redirects and DNS changes.
+    /// </summary>
+    async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext ctx, CancellationToken token)
+    {
+        var host = ctx.DnsEndPoint.Host;
+        var addresses = (await Dns.GetHostAddressesAsync(host, token).ConfigAwait())
+            .Where(ip => McpClientNetworkPolicy.IsPublicAddress(ip) || Ctx.Tools.AllowPrivateAddress?.Invoke(host, ip) == true)
+            .ToArray();
+        if (addresses.Length == 0)
+            throw new HttpRequestException($"Access denied, '{host}' is not a public address.");
+
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(addresses, ctx.DnsEndPoint.Port, token).ConfigAwait();
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
 
     async Task<object?> FetchUrlAsync(string url, int maxLength, CancellationToken token)
     {
@@ -401,7 +436,7 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
 
-            using var response = await SharedHttpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigAwait();
+            using var response = await FetchClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigAwait();
             response.EnsureSuccessStatusCode();
 
             var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";

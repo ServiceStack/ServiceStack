@@ -20,6 +20,11 @@ public class ToolsExtension() : ChatExtension("tools")
     /// each user otherwise works only in their own App_Data/chat/user/&lt;user&gt;/workspace.
     /// </summary>
     public List<string> AllowedDirectories { get; set; } = [];
+    /// <summary>
+    /// Allow the fetch_url tool to connect to a host with a non-public IP Address, e.g. a trusted internal site.
+    /// It can only connect to public IP Addresses by default.
+    /// </summary>
+    public Func<string, System.Net.IPAddress, bool>? AllowPrivateAddress { get; set; }
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Let LLM tools discover and call this App's own ServiceStack APIs. OFF by default.</summary>
