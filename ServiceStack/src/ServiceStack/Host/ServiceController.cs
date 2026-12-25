@@ -1035,10 +1035,16 @@ public class ServiceController : IServiceController
         if (restrictAttr.AccessTo != RequestAttributes.None && (RequestAttributes.InProcess & actualAttributes) == RequestAttributes.InProcess) 
             return;
 
+        // HTTP Requests without an IP Address (e.g. Unix sockets) don't have a Network attribute to compare
+        var isUnknownNetwork = (actualAttributes & RequestAttributes.Http) != 0
+                               && (actualAttributes & RequestAttributes.AnyNetworkAccessType) == 0;
+
         var failedScenarios = StringBuilderCache.Allocate();
         foreach (var requiredScenario in restrictAttr.AccessibleToAny)
         {
-            var allServiceRestrictionsMet = (requiredScenario & actualAttributes) == actualAttributes;
+            var restrictsNetwork = (requiredScenario & RequestAttributes.AnyNetworkAccessType) != RequestAttributes.AnyNetworkAccessType;
+            var allServiceRestrictionsMet = (requiredScenario & actualAttributes) == actualAttributes
+                                            && !(isUnknownNetwork && restrictsNetwork);
             if (allServiceRestrictionsMet)
             {
                 return;
