@@ -21,6 +21,30 @@ Value is potential benefit, effort is a relative design estimate, and confidence
 | SERVER-001 | [Durable outbound webhook delivery records and operations](../ServiceStack.Server/plan/FEATURE-PROPOSALS.md) | Validate demand first | Large | Not yet validated |
 | IMAGE-001 | [Shared image output options across image providers](../ServiceStack.Skia/plan/FEATURE-PROPOSALS.md) | Later exploration | Medium | Not yet validated |
 
+## Agent-assisted development investigations
+
+Added 2026-12-25 from a review of this checkout and the local NetCoreTemplates. The maintainer has asked that features assisting AI agents **during development** be the priority for this group. All entries remain unaccepted. The test for inclusion is whether a proposal shortens or corrects the loop of edit, restart, call, diagnose and fix. Prefer plain HTTP, command-line and file interfaces that work with any agent, and add no build-time analyzers.
+
+### Priority: assists agents during development, in suggested order
+
+| ID | Canonical proposal | Initial disposition | Relative effort | Customer evidence |
+| --- | --- | --- | --- | --- |
+| CORE-012 | [Development request explain](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-012-development-request-explain) | Investigate first | Medium | Not yet validated |
+| CORE-013 | [Development status endpoint](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-013-development-status-endpoint) | Investigate next, alongside CORE-007 | Small | Not yet validated |
+| CORE-007 | [Headless project checks with machine-readable results](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-007-headless-project-checks-with-machine-readable-results) | Investigate next | Small–medium | Not yet validated |
+| CORE-010 | [Verified, versioned agent guidance for templates](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-010-verified-versioned-agent-guidance-for-templates) | Investigate next | Small–medium | Not yet validated |
+| CORE-008 | [Integration test kit for the configured application](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-008-integration-test-kit-for-the-configured-application) | Investigate next with one template | Medium | Not yet validated |
+| CORE-006 | [Opt-in startup contract checks](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-006-opt-in-startup-contract-checks) | Investigate next | Small–medium | Not yet validated |
+| CORE-009 | [Development-only diagnostics MCP server](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-009-development-only-diagnostics-mcp-server) | Later, as a thin adapter over CORE-012 and CORE-013 | Medium | Not yet validated |
+
+### Lower priority: assists agents using finished applications
+
+| ID | Canonical proposal | Initial disposition | Relative effort | Customer evidence |
+| --- | --- | --- | --- | --- |
+| CHAT-006 | [Current MCP protocol support and a standalone API server](../ServiceStack.AI.Chat/plan/FEATURE-PROPOSALS.md#chat-006-current-mcp-protocol-support-and-a-standalone-api-server) | Investigate next | Medium | Not yet validated |
+| SERVER-005 | [Reviewable AutoCrud change sets with bounded undo](../ServiceStack.Server/plan/FEATURE-PROPOSALS.md#server-005-reviewable-autocrud-change-sets-with-bounded-undo) | Design spike after SERVER-004 is decided | Large | Not yet validated |
+| CORE-011 | [Experimental WebMCP registration for Auto components](../ServiceStack/plan/FEATURE-PROPOSALS.md#core-011-experimental-webmcp-registration-for-auto-components) | Later; wait for wider browser support | Small for a prototype | Not yet validated |
+
 ## Sibling project investigations
 
 The [ServiceStack.Blazor review](../../../ServiceStack.Blazor/src/ServiceStack.Blazor/FEATURES.md) on 2026-11-11 records eight [project-owned proposals](../../../ServiceStack.Blazor/src/ServiceStack.Blazor/plan/FEATURE-PROPOSALS.md). Its investigation order is local to that package; it does not replace the suite priorities above or accept product work. Cross-project participation links to these canonical records:

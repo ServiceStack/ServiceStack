@@ -29,6 +29,7 @@ DatabaseJobFeature remains a NET8_0_OR_GREATER feature in this checkout. Designs
 | [SERVER-003](#server-003-transaction-safe-autocrud-job-emission) | Transaction-safe AutoCrud job emission | Investigate next recipe, then decide API | High potential: make a common data-change → durable-work workflow reliable with existing infrastructure. / Small for a supported recipe; medium for an additive integration hook. |
 | [SERVER-001](#server-001-durable-outbound-webhook-delivery-records) | Durable outbound webhook delivery records | Next candidates, after one integration use case | High for SaaS integrations; not needed by every ServiceStack application. / Large; reusable substrate exists, subscriber operations still substantial. |
 | [SERVER-004](#server-004-optional-field-change-audit-history-for-autocrud) | Optional field-change audit history for AutoCrud | Later, after audit-user interviews | Medium for support/audit workflows where a request log is insufficient. / Medium–large; capture correctness and storage growth matter. |
+| [SERVER-005](#server-005-reviewable-autocrud-change-sets-with-bounded-undo) | Reviewable AutoCrud change sets with bounded undo | Design spike after SERVER-004 is decided | High for apps that let agents or bulk tools change data; a distinctive use of declarative CRUD. / Large; before-images, conflicts and side effects dominate. |
 
 Choose one bounded outcome per candidate before implementation. Customer demand remains unvalidated unless a dated specific source is recorded; browsing the public Ideas category did not establish demand for these particular increments.
 
@@ -226,6 +227,53 @@ This is not complete event sourcing, guaranteed point-in-time reconstruction or 
 - [Tests: ServiceStack.Extensions.Tests/AutoQueryCrudTests.cs](../../../tests/ServiceStack.Extensions.Tests/AutoQueryCrudTests.cs)
 - [Public docs: autoquery/audit-log.md](../../../../../docs.servicestack.net/MyApp/_pages/autoquery/audit-log.md)
 - [Public docs: autoquery/crud.md](../../../../../docs.servicestack.net/MyApp/_pages/autoquery/crud.md)
+
+## SERVER-005: Reviewable AutoCrud change sets with bounded undo
+
+- Recommendation: Design spike after SERVER-004 is decided.
+- Potential value: High for apps that let agents or bulk tools change data; a distinctive use of declarative CRUD.
+- Relative effort: Large; before-images, conflicts and side effects dominate.
+- Confidence: Medium; the building blocks exist but the complete workflow does not.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+MCP confirmation tokens approve one call at a time. `ICrudEvents` records executable request history, but not the previous row values, so it can replay changes and cannot reverse them. A user cannot review several agent writes as one change or undo them together.
+
+### Proposed outcome
+
+An opt-in change set that previews row-level AutoCrud changes, is approved once, is applied in one transaction and can be undone while its rows are unchanged.
+
+### Bounded implementation approach
+
+1. Reuse SERVER-004's before/after capture; do not add a second audit format.
+2. Preview by executing supported AutoCrud requests in a transaction that is rolled back, then bind the approval to the exact requests and row versions.
+3. Record both the user and the agent or client acting for them.
+4. Undo through current authorization and validation, and refuse if a row has changed since.
+
+### Acceptance criteria if selected
+
+- Changed rows, requests or permissions after preview invalidate the approval.
+- A failure while applying leaves no partial changes.
+- Undo refuses conflicting rows and reports what blocked it.
+- Custom services, hooks with external effects and multiple databases are rejected explicitly.
+
+### Alternatives and value check
+
+Existing confirmation tokens plus soft delete may be enough. Prototype preview alone first, since it is useful without undo.
+
+### Compatibility, ownership and risks
+
+A rolled-back preview can still run hooks, use sequence values and hold locks. Before-images hold sensitive data and need retention rules. AI.Chat participates for approval UI; Server owns execution.
+
+### Evidence
+
+- [CrudEvents.cs](../CrudEvents.cs)
+- [AutoQueryFeature.AutoCrud.cs](../AutoQueryFeature.AutoCrud.cs)
+- [MCP confirmation tokens](../../ServiceStack.AI.Chat/Extensions/Mcp/McpConfirmationTokenManager.cs)
+- [Tests: AutoQueryCrudTests.cs](../../../tests/ServiceStack.Extensions.Tests/AutoQueryCrudTests.cs)
+- [Public docs: autoquery/audit-log.md](../../../../../docs.servicestack.net/MyApp/_pages/autoquery/audit-log.md)
 
 ## Related work and deliberate exclusions
 

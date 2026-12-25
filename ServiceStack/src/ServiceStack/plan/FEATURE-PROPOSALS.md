@@ -26,6 +26,14 @@ Reviewed the request/command pipeline, native metadata generation and schema rou
 | [CORE-002](#core-002-opt-in-mutation-request-idempotency) | Opt-in mutation request idempotency | Design after demand validation | High for order/payment/provisioning APIs; narrower applicability than contract tooling. / Large; durable provider and transaction semantics dominate. |
 | [CORE-004](#core-004-resumable-upload-sessions-over-configured-upload-locations) | Resumable upload sessions over configured upload locations | Later, validate large-file use cases | Medium–high for media/import workloads on unreliable connections. / Large; backend capability and client work are significant. |
 | [CORE-005](#core-005-optional-replayable-notification-feeds-for-server-events) | Optional replayable notification feeds for Server Events | Later, after a concrete notification workflow | Medium for disconnected dashboards and user notifications; live invalidation users may not need it. / Large; durable storage, replay ordering and client changes. |
+| [CORE-006](#core-006-opt-in-startup-contract-checks) | Opt-in startup contract checks | Investigate next | High potential reach: every AutoQuery application, with extra value where coding agents need a clear failure signal. / Small–medium; no new package or build dependency. |
+| [CORE-007](#core-007-headless-project-checks-with-machine-readable-results) | Headless project checks with machine-readable results | Investigate next | High for CI and coding agents, which need one command with a reliable exit code. / Small–medium; running tasks after initialization is the main design question. |
+| [CORE-008](#core-008-integration-test-kit-for-the-configured-application) | Integration test kit for the configured application | Investigate next with one template | High; tests would exercise the configuration that is deployed. / Medium; global host state and database isolation dominate. |
+| [CORE-009](#core-009-development-only-diagnostics-mcp-server) | Development-only diagnostics MCP server | Later, as a thin adapter over CORE-012 and CORE-013 | High for coding agents diagnosing a running app; low for other users. / Medium; mostly adapters, with a strict exposure policy. |
+| [CORE-010](#core-010-verified-versioned-agent-guidance-for-templates) | Verified, versioned agent guidance for templates | Investigate next | High for applications developed with coding agents. / Small–medium. |
+| [CORE-011](#core-011-experimental-webmcp-registration-for-auto-components) | Experimental WebMCP registration for Auto components | Later; wait for wider browser support | Speculative: lets browser agents use forms and grids through typed tools. / Small for a prototype. |
+| [CORE-012](#core-012-development-request-explain) | Development request explain | Investigate first; highest priority for agent-assisted development | High: puts the reason for a wrong result in the response a coding agent or developer is already reading. / Medium; most of the data exists in ProfilingFeature. |
+| [CORE-013](#core-013-development-status-endpoint) | Development status endpoint | Investigate next, alongside CORE-007 | High for coding agents and scripts working against `dotnet watch`. / Small. |
 | CORE-003 | Correlated operational view | Closed: substantially covered by current implementation | Preserve ID; no new work accepted |
 
 Choose one bounded outcome per candidate before implementation. Customer demand remains unvalidated unless a dated specific source is recorded; browsing the public Ideas category did not establish demand for these particular increments.
@@ -258,6 +266,356 @@ Evidence:
 - [ServiceStack/modules/admin-ui/components/Profiling.mjs](../modules/admin-ui/components/Profiling.mjs)
 - [Tests: ServiceStack.Extensions.Tests/OpenTelemetryTests.cs](../../../tests/ServiceStack.Extensions.Tests/OpenTelemetryTests.cs)
 - [Tests: ServiceStack.Extensions.Tests/OpenTelemetryAppHostTests.cs](../../../tests/ServiceStack.Extensions.Tests/OpenTelemetryAppHostTests.cs)
+
+## CORE-006: Opt-in startup contract checks
+
+- Recommendation: Investigate next.
+- Potential value: High potential reach: every AutoQuery application, with extra value where coding agents need a clear failure signal.
+- Relative effort: Small–medium; no new package or build dependency.
+- Confidence: High; the silent AutoQuery case is directly visible in source.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+Some DTO mistakes compile, start and return a successful response. In `AutoQueryFeature.AppendTypedQueries` a `QueryDb<T>` property that matches no field or convention is skipped, so a misspelled filter returns unfiltered rows with a 200.
+
+### Proposed outcome
+
+An opt-in check in the existing AutoQuery plugin that reports likely contract mistakes when the app starts, and through the CORE-007 `check` task.
+
+### Bounded implementation approach
+
+1. For each registered AutoQuery DTO, report properties that match no field, alias, `[QueryDbField]` or configured convention, using the same matching code as query execution.
+2. Consider the same treatment for write APIs marked `[Tool]` without a declared auth requirement.
+3. Log warnings by default, with an option to record them as startup errors. Give an explicit marker for properties a custom implementation handles.
+
+### Acceptance criteria if selected
+
+- Every AutoQuery DTO in the test suites and templates is either clean or has a reviewed, justified suppression.
+- Custom conventions, aliases, joins, inherited paging properties and custom service implementations do not produce false reports.
+- Runtime query behavior is unchanged unless a host opts in to failing.
+
+### Alternatives and value check
+
+Build-time Roslyn analyzers were rejected by the maintainer on 2026-12-25: they make builds fragile and introduce dependency issues. Keep these checks at runtime.
+
+### Compatibility, ownership and risks
+
+Conventions are configurable at runtime, so the check must run after configuration completes. Failing requests on unmatched properties would break existing apps and is not proposed as a default. ServiceStack.Server owns AutoQuery matching.
+
+### Evidence
+
+- [ServiceStack.Server/AutoQueryFeature.cs](../../ServiceStack.Server/AutoQueryFeature.cs)
+- [Tests: AutoQueryTests.cs](../../../tests/ServiceStack.WebHost.Endpoints.Tests/AutoQueryTests.cs)
+- [Public docs: autoquery/rdbms.md](../../../../../docs.servicestack.net/MyApp/_pages/autoquery/rdbms.md)
+
+## CORE-007: Headless project checks with machine-readable results
+
+- Recommendation: Investigate next.
+- Potential value: High for CI and coding agents, which need one command with a reliable exit code.
+- Relative effort: Small–medium; running tasks after initialization is the main design question.
+- Confidence: High; the underlying operations already exist.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+`migrate.new` already writes a Schema Diff migration from the command line and `GenerateDtos` already updates DTO files in process, but DTO generation is only wired up as a DebugMode Startup Task. There is no single command that reports whether a project is healthy. Templates call `AppTasks.Run()` from `ConfigureAppHost`, which defaults to `beforeConfigure`: tasks run before plugins load, so a DTO task registered there would see incomplete metadata.
+
+### Proposed outcome
+
+A `check` App Task reporting startup errors, pending migrations, Schema Diff and stale DTOs, and a `dtos` App Task, both with an optional JSON report.
+
+### Bounded implementation approach
+
+1. Add an explicit registration for tasks that need an initialized AppHost, leaving the timing of existing tasks unchanged.
+2. Compose `check` from existing APIs: `StartUpErrors`, the Migrator, Schema Diff, and a non-writing mode of `GenerateDtos`. Include CORE-006 startup findings when enabled.
+3. Write JSON to a named file or cleanly separated output so logs cannot corrupt it.
+
+### Acceptance criteria if selected
+
+- `check` writes no project files and applies no migrations; document that reading Schema Diff can use temporary tables.
+- Each failure category gives a non-zero exit code and is identified in the report.
+- The `dtos` task output is identical to the running app's, including AutoQuery and AutoGen APIs.
+- Existing `migrate*` and `prerender` tasks keep their timing and arguments.
+
+### Alternatives and value check
+
+A documented script that starts the app and calls its endpoints works today, but needs process, port and credential handling. Keep `migrate.new` as the migration writer instead of adding another.
+
+### Compatibility, ownership and risks
+
+App Tasks use 1-based failure indexes as exit codes, so categories belong in the report rather than new exit codes. ServiceStack.Common owns AppTasks; Server owns Schema Diff.
+
+### Evidence
+
+- [ServiceStack.Common/AppTasks.cs](../../ServiceStack.Common/AppTasks.cs)
+- [ServiceStack/NativeTypes/GenerateDtos.cs](../NativeTypes/GenerateDtos.cs)
+- [ServiceStack.Server/AdminDatabaseFeature.cs](../../ServiceStack.Server/AdminDatabaseFeature.cs)
+- [Tests: AppTaskTests.cs](../../../tests/ServiceStack.Common.Tests/AppTaskTests.cs)
+- [Public docs: app-tasks.md](../../../../../docs.servicestack.net/MyApp/_pages/app-tasks.md)
+
+## CORE-008: Integration test kit for the configured application
+
+- Recommendation: Investigate next with one template.
+- Potential value: High; tests would exercise the configuration that is deployed.
+- Relative effort: Medium; global host state and database isolation dominate.
+- Confidence: High that templates lack this; medium on how much needs framework support.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+The template `IntegrationTest` starts a separate `AppSelfHostBase` containing only `MyServices`. It does not load the app's Identity, AutoQuery, validation or migration configuration, so it can pass when the real app is broken. No `WebApplicationFactory` use was found in this repository or the templates.
+
+### Proposed outcome
+
+A small package or recipe that starts the real `Program` with an isolated, migrated database and typed clients authenticated as seeded users.
+
+### Bounded implementation approach
+
+1. Prove a recipe in one template with ASP.NET Core's `WebApplicationFactory<Program>`, a temporary SQLite database and the Node proxy disabled.
+2. Extract only the repeated parts: test database lifetime, authenticated typed clients and host disposal.
+3. Consider query-count assertions from existing OrmLite diagnostics, and okai-generated CRUD and authorization tests, as later steps.
+
+### Acceptance criteria if selected
+
+- Tests cover anonymous, wrong-role and permitted access to an AutoQuery CRUD API through the real pipeline.
+- Tests never open or change the development database.
+- Sequential fixtures in one process do not leak host, plugin or database state; unsupported parallel use is documented.
+
+### Alternatives and value check
+
+If the recipe is short and stable, ship it in templates and docs without a package.
+
+### Compatibility, ownership and risks
+
+`HostContext`, `AppTasks` and OrmLite configuration are process-wide, which may limit fixtures to one host at a time. A test dependency must not enter production packages.
+
+### Evidence
+
+- [ServiceStack/Testing/BasicAppHost.cs](../Testing/BasicAppHost.cs)
+- [ServiceStack/HostContext.cs](../HostContext.cs)
+- [Public docs: testing.md](../../../../../docs.servicestack.net/MyApp/_pages/testing.md)
+
+## CORE-009: Development-only diagnostics MCP server
+
+- Recommendation: Later, as a thin adapter over CORE-012 and CORE-013.
+- Potential value: High for coding agents diagnosing a running app; low for other users.
+- Relative effort: Medium; mostly adapters, with a strict exposure policy.
+- Confidence: Medium; the diagnostics exist but agent benefit has not been measured.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+AI.Chat's MCP server exposes selected business tools. Request and SQL diagnostics (`ProfilingFeature`), query explain and Schema Diff exist, but through Admin UI APIs an agent has to discover and authenticate with.
+
+### Proposed outcome
+
+A Development-only MCP endpoint with a small read-oriented tool set: recent errors with their request and SQL, query explain, Schema Diff with its suggested migration, and API lookup.
+
+### Bounded implementation approach
+
+1. Reuse the MCP protocol layer from CHAT-006 rather than writing a second server.
+2. Wrap the existing services and keep results bounded, with secrets and request bodies redacted by default.
+3. Consider request replay as a seeded user separately: it executes application code and may write data.
+4. Ship client configuration in one template and compare agent task success with and without it.
+
+### Acceptance criteria if selected
+
+- The endpoint cannot be registered outside Development and rejects non-loopback clients, including requests forwarded by a local proxy.
+- Host and Origin checks prevent access from web pages through DNS rebinding.
+- Tools in the first version do not change application data.
+
+### Alternatives and value check
+
+CORE-007 reports plus documented Admin APIs may be enough. Measure before building.
+
+### Compatibility, ownership and risks
+
+SQL parameters, headers and bodies can contain personal data and would be sent to a model provider. Templates proxy a Node dev server, so a loopback check alone is not sufficient.
+
+### Evidence
+
+- [ServiceStack/ProfilingFeature.cs](../ProfilingFeature.cs)
+- [ServiceStack.Server/AdminQueryService.cs](../../ServiceStack.Server/AdminQueryService.cs)
+- [ServiceStack.Server/AdminSchemaDiffService.cs](../../ServiceStack.Server/AdminSchemaDiffService.cs)
+- [ServiceStack.AI.Chat/Extensions/Mcp/McpExtension.cs](../../ServiceStack.AI.Chat/Extensions/Mcp/McpExtension.cs)
+
+## CORE-010: Verified, versioned agent guidance for templates
+
+- Recommendation: Investigate next.
+- Potential value: High for applications developed with coding agents.
+- Relative effort: Small–medium.
+- Confidence: High; concrete drift was found and corrected in this review.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+Six templates each carry an `AGENTS.md` of about 620 lines with overlapping content. All six documented eight AutoQuery conventions with the wrong operator and contained a sample that did not compile; the same text was in react-templates.net. None mention `migrate.new`. The `blazor` and `blazor-vue` templates have no `AGENTS.md`.
+
+### Proposed outcome
+
+One maintained source for shared guidance, checked against the framework, with short template-specific files and on-demand reference topics.
+
+### Bounded implementation approach
+
+1. Generate reference tables, starting with AutoQuery conventions, from the framework's own defaults.
+2. Compile the C# samples in CI.
+3. Keep commands and project layout in each `AGENTS.md`; move AutoQuery, auth, jobs and migration references into separately loaded topics.
+4. Add guidance to the Blazor templates and record the ServiceStack version each copy was generated for.
+
+### Acceptance criteria if selected
+
+- Changing a default convention without updating guidance fails a check.
+- Every C# sample compiles against the referenced package version.
+- Shared content has one editable source, and regeneration preserves template-specific and user edits.
+
+### Alternatives and value check
+
+A CI check on hand-written files is the cheapest first step and would have caught both errors.
+
+### Compatibility, ownership and risks
+
+Templates and docs live in separate repositories; this record tracks the framework-owned source data. Existing apps own their `AGENTS.md`, so updates must be opt-in.
+
+### Evidence
+
+- [ServiceStack.Server/AutoQueryFeature.cs](../../ServiceStack.Server/AutoQueryFeature.cs)
+- [Public docs: autoquery/rdbms.md](../../../../../docs.servicestack.net/MyApp/_pages/autoquery/rdbms.md)
+- [Public docs: ormlite/schema-diff.md](../../../../../docs.servicestack.net/MyApp/_pages/ormlite/schema-diff.md)
+
+## CORE-011: Experimental WebMCP registration for Auto components
+
+- Recommendation: Later; wait for wider browser support.
+- Potential value: Speculative: lets browser agents use forms and grids through typed tools.
+- Relative effort: Small for a prototype.
+- Confidence: Low; depends on a browser API that is still changing.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+`AutoForm`-style components already have API metadata, validation and the signed-in user's session. Browser agents still have to operate them through the page.
+
+### Proposed outcome
+
+An opt-in adapter that registers visible, authorized Auto components as WebMCP tools.
+
+### Bounded implementation approach
+
+1. Prototype outside the published component packages with one form and one read-only grid.
+2. Fill in forms for the user to submit rather than submitting writes automatically.
+3. Unregister tools when their component is removed or the user signs out.
+
+### Acceptance criteria if selected
+
+- No effect in browsers without the API.
+- Tools expose nothing the current user cannot already see and do in that component.
+
+### Alternatives and value check
+
+Server-side MCP already covers non-browser agents. Defer if the API does not advance beyond its trial.
+
+### Compatibility, ownership and risks
+
+React and Vue component libraries are separate repositories and would own the implementations. Page content can attempt prompt injection, so writes need user confirmation.
+
+### Evidence
+
+- [ServiceStack/MetadataSchema.cs](../MetadataSchema.cs)
+- [External: Chromium WebMCP experiment thread](https://groups.google.com/a/chromium.org/g/blink-dev/c/gmYffo5WOE8)
+
+## CORE-012: Development request explain
+
+- Recommendation: Investigate first; highest priority for agent-assisted development.
+- Potential value: High: puts the reason for a wrong result in the response a coding agent or developer is already reading.
+- Relative effort: Medium; most of the data exists in ProfilingFeature.
+- Confidence: High on the gap; the effect on agent success has not been measured.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+Several request mistakes return a normal response. `QueryDb<T>` properties that match nothing are skipped. In JSON bodies, properties the DTO does not have are skipped by default, and values that fail to convert are left unset with a trace warning unless `ThrowOnError` is enabled. `ProfilingFeature` captures SQL and timings, but no current template enables it and its results are read separately through an Admin UI API.
+
+### Proposed outcome
+
+In Development, a request can ask for an explanation of how it was handled, returned with or linked from its response: unrecognized or unconverted input, resolved user and failed auth rule, executed SQL with timings, and the exception with application stack frames first.
+
+### Bounded implementation approach
+
+1. Agree a request header and a JSON explain document, retrieved by trace ID so the original response body and generated clients are unchanged.
+2. Collect input warnings during binding and AutoQuery matching, sharing CORE-006's matching code.
+3. Join these with existing profiling entries by trace ID.
+4. Enable it in Development in one template and document a curl example in its `AGENTS.md`.
+
+### Acceptance criteria if selected
+
+- A misspelled JSON property, an unconvertible value and an unmatched AutoQuery filter are each named in the explanation.
+- Status, body and execution are the same with and without explain.
+- It is unavailable outside Development and does not add measurable cost to requests that do not ask for it.
+- Passwords, tokens and authorization headers are never included.
+
+### Alternatives and value check
+
+Enabling `ProfilingFeature` in templates and documenting its API is a smaller step, but does not report ignored input. Rejecting unknown input by default would break existing clients.
+
+### Compatibility, ownership and risks
+
+SQL parameters may hold personal data, so apply CORE-009's access rules. ServiceStack.Text would need an additive hook for unknown properties; `OnDeserializing` is configured per type. Other formats and custom binders may report less.
+
+### Evidence
+
+- [ServiceStack/ProfilingFeature.cs](../ProfilingFeature.cs)
+- [ServiceStack.Server/AutoQueryFeature.cs](../../ServiceStack.Server/AutoQueryFeature.cs)
+- [ServiceStack.Text/Common/DeserializeTypeRefJson.cs](../../../../ServiceStack.Text/src/ServiceStack.Text/Common/DeserializeTypeRefJson.cs)
+
+## CORE-013: Development status endpoint
+
+- Recommendation: Investigate next, alongside CORE-007.
+- Potential value: High for coding agents and scripts working against `dotnet watch`.
+- Relative effort: Small.
+- Confidence: High that the data exists; agent benefit has not been measured.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+After an edit, an agent cannot easily tell whether the running app contains it, is still restarting, or failed to start. `StartedAt` and `StartUpErrors` are available in request info, but not with build identity, DTO generation results or pending migrations.
+
+### Proposed outcome
+
+One small Development-only JSON endpoint that answers "is my change live, and is the app healthy?"
+
+### Bounded implementation approach
+
+1. Report process start time, application assembly build identity, startup errors, Startup Task results, pending migrations and the last DTO generation result.
+2. Allow a bounded wait for a start newer than a given time, so scripts do not poll or sleep.
+3. Share result types with CORE-007's `check` report.
+
+### Acceptance criteria if selected
+
+- After a rebuild and restart, the build identity changes; without one, it does not.
+- Failed Startup Tasks and pending migrations are reported by name.
+- A stopped or restarting app is distinguishable from a healthy one by a documented client recipe.
+
+### Alternatives and value check
+
+Extending request info may be enough. An app that fails to compile or start cannot serve this endpoint, so CORE-007 and build output remain necessary.
+
+### Compatibility, ownership and risks
+
+Hot Reload can change code without a restart or a new assembly on disk, so the report must state what it can detect. Restrict to Development.
+
+### Evidence
+
+- [ServiceStack/ServiceStackHost.cs](../ServiceStackHost.cs)
+- [ServiceStack/Host/Handlers/RequestInfoHandler.cs](../Host/Handlers/RequestInfoHandler.cs)
+- [ServiceStack.Common/StartupTasks.cs](../../ServiceStack.Common/StartupTasks.cs)
 
 ## Related work and deliberate exclusions
 

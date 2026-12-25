@@ -31,6 +31,7 @@ Shared provider/orchestration/UI changes must retain llms-py parity; shared UI i
 | [CHAT-004](#chat-004-typed-durable-agent-run-api-for-application-workflows) | Typed durable agent-run API for application workflows | Next candidates; single-host API before worker distribution | High fit for embedding AI in existing DTO-first applications beyond the browser. / Medium for the API; large for an optional distributed-worker phase. |
 | [CHAT-001](#chat-001-reusable-offline-evaluation-fixtures-for-providertool-contracts) | Reusable offline evaluation fixtures for provider/tool contracts | Next candidates, after runner policy boundaries | Medium–high for maintainers and applications customizing providers/tools. / Medium; an end-user evaluation studio is a separate larger scope. |
 | [CHAT-005](#chat-005-owner-scoped-export-and-coordinated-retention) | Owner-scoped export and coordinated retention | Later, prioritize if storage/administration is a customer pain | Medium for long-lived multi-user installations. / Medium–large; extension-owned data and shared media require careful lifecycle rules. |
+| [CHAT-006](#chat-006-current-mcp-protocol-support-and-a-standalone-api-server) | Current MCP protocol support and a standalone API server | Investigate next | High for hosts exposing APIs to external agents. / Medium; larger if OAuth authorization-server features are included. |
 
 Choose one bounded outcome per candidate before implementation. Customer demand remains unvalidated unless a dated specific source is recorded; browsing the public Ideas category did not establish demand for these particular increments.
 
@@ -289,6 +290,52 @@ Database rows, local files, remote Gemini stores and published copies have disti
 - [ServiceStack.AI.Chat/SECURITY.md](../SECURITY.md)
 - [Public docs: chat/data.md](../../../../../docs.servicestack.net/MyApp/_pages/chat/data.md)
 - [Public docs: chat/publishing.md](../../../../../docs.servicestack.net/MyApp/_pages/chat/publishing.md)
+
+## CHAT-006: Current MCP protocol support and a standalone API server
+
+- Recommendation: Investigate next.
+- Potential value: High for hosts exposing APIs to external agents.
+- Relative effort: Medium; larger if OAuth authorization-server features are included.
+- Confidence: High on the version gap; client impact has not been tested.
+- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
+- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+`McpExtension` supports protocol versions up to `2025-06-18` and handles `initialize`, `ping`, `tools/list` and `tools/call`. The current `2026-07-28` revision removes sessions and the initialization handshake and requires `server/discover`. The server authenticates external clients with API keys and publishes no protected-resource metadata. API-only hosts also have to install the whole chat feature to expose `[Tool]` APIs.
+
+### Proposed outcome
+
+Support the current revision alongside existing versions, and allow the MCP server to be hosted without the chat UI, providers or chat database.
+
+### Bounded implementation approach
+
+1. Build conformance fixtures for each supported version, then add the current per-request metadata, `server/discover` and version errors.
+2. Separate protocol handling and API Tools from chat-owned state, keeping `ChatFeature.Mcp` as a compatible facade.
+3. Add OAuth protected-resource metadata for hosts that already have an authorization server. Do not build an authorization server in this scope.
+
+### Acceptance criteria if selected
+
+- Clients on all currently supported versions continue to work.
+- Selected current external clients pass discovery, read, confirmation and denied-access scenarios.
+- An API-only host starts without chat tables, provider configuration or UI routes.
+- Tool exposure, approval and authorization rules are identical in both hosting modes.
+
+### Alternatives and value check
+
+Protocol support can ship without the package split. Compare maintaining this server with adapting the official C# MCP SDK.
+
+### Compatibility, ownership and risks
+
+A split must preserve public types and default routes. Exposure stays opt-in. MCP hosting is C#-owned, but shared tool contracts must retain llms-py parity.
+
+### Evidence
+
+- [Extensions/Mcp/McpExtension.cs](../Extensions/Mcp/McpExtension.cs)
+- [MCP.md](../MCP.md)
+- [Tests: McpConfirmationTokenTests.cs](../../../tests/ServiceStack.AiTests/McpConfirmationTokenTests.cs)
+- [External: MCP 2026-07-28 changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
+- [Public docs: chat/mcp_server.md](../../../../../docs.servicestack.net/MyApp/_pages/chat/mcp_server.md)
 
 ## Related work and deliberate exclusions
 
