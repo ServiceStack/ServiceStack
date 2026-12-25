@@ -75,9 +75,15 @@ public class AppTasks
 
     public static bool IsRunAsAppTask() => GetAppTaskCommands() != null;
 
-    public static int? RanAsTask()
+    public static int? RanAsTask() => RanAsTask(Environment.GetCommandLineArgs());
+
+    /// <summary>
+    /// Run the AppTasks in the command-line args. Returns null if there are none, 0 if they all succeeded or the
+    /// 1-based index of the first AppTask that failed or is not registered.
+    /// </summary>
+    public static int? RanAsTask(string[] commandLineArgs)
     {
-        var appTasksStr = GetAppTaskCommands();
+        var appTasksStr = GetAppTaskCommands(commandLineArgs);
         if (appTasksStr != null)
         {
             var tasks = Instance.Tasks;
@@ -94,8 +100,8 @@ public class AppTasks
                     
                     if (!tasks.TryGetValue(appTask, out var taskFn))
                     {
-                        Instance.Log.Warn($"Unknown AppTask '{appTask}' was not registered with this App, ignoring...");
-                        continue;
+                        Instance.Log.Error($"Unknown AppTask '{appTask}' was not registered with this App, registered tasks: {string.Join(", ", tasks.Keys)}");
+                        return i + 1; // an unknown AppTask is a failure, so typos don't exit with success
                     }
 
                     try
