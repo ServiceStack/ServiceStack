@@ -12,6 +12,17 @@ using ServiceStack.Text;
 
 namespace ServiceStack.OrmLite.MySql;
 
+/// <summary>
+/// 'quoted' strings for syntax that doesn't accept any other expression, like COMMENT and JSON_TABLE paths.
+/// Use GetQuotedValue() for values.
+/// </summary>
+internal static class MySqlLiteral
+{
+	// Quotes are escaped as '' since \' ends the literal when sql_mode has NO_BACKSLASH_ESCAPES
+	public static string Quote(string value) =>
+		"'" + value.Replace("\\", "\\\\").Replace("'", "''") + "'";
+}
+
 public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProviderBase<TDialect> where TDialect : IOrmLiteDialectProvider
 {
     public override DbKind Kind => DbKind.MySql;
@@ -475,11 +486,7 @@ public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProvide
 
 	protected override bool HasBackslashEscapes => true;
 
-	// Quotes are escaped as '' since \' ends the literal when sql_mode has NO_BACKSLASH_ESCAPES
-	public override string GetQuotedValue(string paramValue)
-	{
-		return "'" + paramValue.Replace("\\", "\\\\").Replace("'", "''") + "'";
-	}
+	public override string GetQuotedValue(string paramValue) => MySqlLiteral.Quote(paramValue);
 
 	public override string GetQuotedValue(object value, Type fieldType)
 	{
@@ -787,7 +794,7 @@ public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProvide
 		if (fieldDef.IsRowVersion)
 			return $"{ret} DEFAULT 1";
 		if (!string.IsNullOrEmpty(fieldDef.Description))
-			return $"{ret} COMMENT {GetQuotedValue(fieldDef.Description)}";
+			return $"{ret} COMMENT {MySqlLiteral.Quote(fieldDef.Description)}";
 
 		return ret;
 	}
@@ -884,7 +891,7 @@ public abstract class MySqlDialectProviderBase<TDialect> : OrmLiteDialectProvide
 		var modelDef = GetModel(tableType);
 		return string.IsNullOrEmpty(modelDef.Description)
 			? []
-			: [$"ALTER TABLE {GetQuotedTableName(modelDef)} COMMENT = {GetQuotedValue(modelDef.Description)}"];
+			: [$"ALTER TABLE {GetQuotedTableName(modelDef)} COMMENT = {MySqlLiteral.Quote(modelDef.Description)}"];
 	}
 
 	public override string SqlConflict(string sql, string conflictResolution)

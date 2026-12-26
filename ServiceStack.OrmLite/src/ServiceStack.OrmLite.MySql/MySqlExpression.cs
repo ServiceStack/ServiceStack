@@ -61,7 +61,7 @@ public class MySqlExpression<T>(IOrmLiteDialectProvider dialectProvider) : SqlEx
     {
         if (path.Value == null)
             throw new NotSupportedException("Conditions on the items of JSON arrays need a constant JSON path.");
-        return $"JSON_TABLE({json}, {QuoteJsonPath(path.Value + "[*]")} " +
+        return $"JSON_TABLE({json}, {MySqlLiteral.Quote(path.Value + "[*]")} " +
                $"COLUMNS ({DialectProvider.GetQuotedName("value")} JSON PATH '$')) AS {alias}";
     }
 

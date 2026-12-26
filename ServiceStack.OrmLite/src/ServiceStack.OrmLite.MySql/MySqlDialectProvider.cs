@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MySql.Data.MySqlClient;
@@ -42,6 +43,10 @@ public class MySqlDialectProvider : MySqlDialectProviderBase<MySqlDialectProvide
     {
         return new MySqlParameter();
     }
+
+    public override string GetQuotedValue(string paramValue) => MySqlDataLiteral.IsAscii(paramValue)
+        ? base.GetQuotedValue(paramValue)
+        : MySqlDataLiteral.ToUtf8Hex(paramValue);
         
 
     public override void BulkInsert<T>(IDbConnection db, IEnumerable<T> objs, BulkInsertConfig config = null)
@@ -103,7 +108,27 @@ public class MySqlDialectProvider : MySqlDialectProviderBase<MySqlDialectProvide
         return bulkLoader;
     }
 }
-    
+
+/// <summary>
+/// MySql.Data encodes SQL in the connection's character set after its values are quoted. In character sets like latin1
+/// this converts characters like U+FF07 to a ' or \ which would end the string, so non ASCII values are sent as hex.
+/// </summary>
+internal static class MySqlDataLiteral
+{
+    public static bool IsAscii(string value)
+    {
+        foreach (var c in value)
+        {
+            if (c > 127)
+                return false;
+        }
+        return true;
+    }
+
+    public static string ToUtf8Hex(string value) =>
+        "_utf8mb4 0x" + BitConverter.ToString(Encoding.UTF8.GetBytes(value)).Replace("-", "");
+}
+
 public class MySql55DialectProvider : MySqlDialectProviderBase<MySqlDialectProvider>
 {
     public static MySql55DialectProvider Instance = new();
@@ -126,4 +151,8 @@ public class MySql55DialectProvider : MySqlDialectProviderBase<MySqlDialectProvi
     {
         return new MySqlParameter();
     }
+
+    public override string GetQuotedValue(string paramValue) => MySqlDataLiteral.IsAscii(paramValue)
+        ? base.GetQuotedValue(paramValue)
+        : MySqlDataLiteral.ToUtf8Hex(paramValue);
 }
