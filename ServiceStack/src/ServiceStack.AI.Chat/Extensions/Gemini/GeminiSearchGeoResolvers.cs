@@ -28,6 +28,7 @@ public abstract class GeminiSearchGeoResolverBase(IHttpClientFactory httpClientF
         using var http = httpClientFactory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, GetRequestUrl(normalized));
         request.Headers.UserAgent.ParseAdd("ServiceStack.AI.Chat/1.0");
+        ConfigureRequest(request);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
             .ConfigAwait();
         response.EnsureSuccessStatusCode();
@@ -40,6 +41,10 @@ public abstract class GeminiSearchGeoResolverBase(IHttpClientFactory httpClientF
     }
 
     protected abstract string GetRequestUrl(string ipAddress);
+
+    /// <summary>Adds what a provider needs besides the URL, e.g. an API Key header.</summary>
+    protected virtual void ConfigureRequest(HttpRequestMessage request) {}
+
     protected abstract GeminiSearchGeo? ParseResponse(JsonObject json);
 
     protected static long? ParseAsn(string? value)
@@ -121,4 +126,48 @@ public class IpApiGeminiSearchGeoResolver(IHttpClientFactory httpClientFactory)
             Longitude = json.GetDouble("lon"),
         };
     }
+}
+
+/// <summary>
+/// Resolves public IP addresses with https://api.internetdata.io.
+/// A free API Key populates the ASN, organization, continent, country and time zone. The region, city,
+/// postal code and coordinates require the API Key of a paid plan and are otherwise null.
+/// </summary>
+public class InternetDataGeminiSearchGeoResolver(IHttpClientFactory httpClientFactory, string? apiKey = null)
+    : GeminiSearchGeoResolverBase(httpClientFactory)
+{
+    protected override string GetRequestUrl(string ipAddress) =>
+        $"https://api.internetdata.io/{Uri.EscapeDataString(ipAddress)}";
+
+    protected override void ConfigureRequest(HttpRequestMessage request)
+    {
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            request.Headers.Authorization = new("Bearer", apiKey);
+    }
+
+    protected override GeminiSearchGeo? ParseResponse(JsonObject json)
+    {
+        var location = json.GetObject("location");
+        // Reserved addresses are answered with empty strings
+        if (string.IsNullOrEmpty(location.GetString("country"))) return null;
+        var asn = json.GetObject("asn");
+        return new GeminiSearchGeo
+        {
+            Asn = asn.GetLong("asn") is > 0 and var number ? number : null,
+            Organization = NullIfEmpty(asn.GetString("name")),
+            ContinentCode = location.GetString("continent"),
+            CountryCode = location.GetString("country"),
+            CountryName = location.GetString("country_name"),
+            // ISO 3166-2, e.g. US-CA
+            RegionCode = NullIfEmpty(location.GetString("region_code"))?.RightPart('-'),
+            RegionName = NullIfEmpty(location.GetString("region")),
+            City = NullIfEmpty(location.GetString("city")),
+            PostalCode = NullIfEmpty(location.GetString("postal_code")),
+            TimeZone = NullIfEmpty(location.GetString("timezone")),
+            Latitude = location.GetDouble("latitude"),
+            Longitude = location.GetDouble("longitude"),
+        };
+    }
+
+    static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }
