@@ -122,3 +122,39 @@ public class IpApiGeminiSearchGeoResolver(IHttpClientFactory httpClientFactory)
         };
     }
 }
+
+/// <summary>
+/// Resolves public IP addresses with https://api.ip2location.io.
+/// Keyless lookups are limited to 1,000 queries/day; pass an optional API key for higher quotas.
+/// Note that IP2Location.io returns <c>time_zone</c> as a UTC offset (for example <c>-08:00</c>)
+/// rather than an IANA zone name, and the free tier omits continent and region code.
+/// </summary>
+public class Ip2LocationGeminiSearchGeoResolver(IHttpClientFactory httpClientFactory, string? apiKey = null)
+    : GeminiSearchGeoResolverBase(httpClientFactory)
+{
+    protected override string GetRequestUrl(string ipAddress)
+    {
+        var url = $"https://api.ip2location.io/?ip={Uri.EscapeDataString(ipAddress)}";
+        return string.IsNullOrWhiteSpace(apiKey)
+            ? url
+            : $"{url}&key={Uri.EscapeDataString(apiKey)}";
+    }
+
+    protected override GeminiSearchGeo? ParseResponse(JsonObject json)
+    {
+        if (json.ContainsKey("error")) return null;
+        return new GeminiSearchGeo
+        {
+            Asn = ParseAsn(json.GetString("asn")),
+            Organization = json.GetString("as"),
+            CountryCode = json.GetString("country_code"),
+            CountryName = json.GetString("country_name"),
+            RegionName = json.GetString("region_name"),
+            City = json.GetString("city_name"),
+            PostalCode = json.GetString("zip_code"),
+            TimeZone = json.GetString("time_zone"),
+            Latitude = json.GetDouble("latitude"),
+            Longitude = json.GetDouble("longitude"),
+        };
+    }
+}
