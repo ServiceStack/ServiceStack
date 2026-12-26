@@ -173,7 +173,8 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
     public Action<IRequest, TUser, List<Claim>>? OnTokenCreated { get; set; }
 
     /// <summary>
-    /// Invoked after Refresh Token is created
+    /// Invoked after Refresh Token is created, before its hash is saved.
+    /// The User's RefreshToken is only populated with the plain text token during this callback.
     /// </summary>
     public Action<IRequest, TUser>? OnRefreshTokenCreated { get; set; }
 
@@ -457,16 +458,8 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
     {
         var (user, principal) = await Manager.GetUserClaimsPrincipalByNameAsync(userName, req).ConfigAwait();
         var jwt = CreateJwtBearerToken(user, principal, req);
-        if (user is IRequireRefreshToken hasRefreshToken && EnableRefreshToken)
-        {
-            if (hasRefreshToken.RefreshToken == null || hasRefreshToken.RefreshTokenExpiry == null || hasRefreshToken.RefreshTokenExpiry < DateTime.UtcNow)
-            {
-                hasRefreshToken = (await CreateRefreshTokenAsync(user, req).ConfigAwait())!;
-            }
-            return new(jwt, hasRefreshToken);
-        }
-        
-        return new(jwt, null);
+        // Only the hash of existing tokens is saved, so a new token needs to be created
+        return new(jwt, EnableRefreshToken ? await CreateRefreshTokenAsync(user, req).ConfigAwait() : null);
     }
     
     public string CreateJwtBearerToken(TUser user, ClaimsPrincipal principal, IRequest? req = null)
@@ -595,6 +588,23 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
         }
     }
 
+    /// <summary>
+    /// Refresh Tokens are saved and looked up by their hash
+    /// </summary>
+    public static string HashRefreshToken(string refreshToken) =>
+        Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(refreshToken)));
+
+    // The plain text token to return to the client, kept separate from the User whose changes could be saved
+    class RefreshTokenResult(string? refreshToken, DateTime? refreshTokenExpiry) : IRequireRefreshToken
+    {
+        public string? RefreshToken { get; set; } = refreshToken;
+        public DateTime? RefreshTokenExpiry { get; set; } = refreshTokenExpiry;
+    }
+
+    /// <summary>
+    /// Saves the hash of a new Refresh Token and returns the plain text token
+    /// </summary>
     protected virtual async Task<IRequireRefreshToken?> CreateRefreshTokenAsync(TUser user, IRequest? req = null)
     {
 #if NET8_0_OR_GREATER
@@ -611,13 +621,17 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
                 OnRefreshTokenCreated?.Invoke(req, user);
             }
 
+            var result = new RefreshTokenResult(requireRefreshToken.RefreshToken, requireRefreshToken.RefreshTokenExpiry);
+            var refreshTokenHash = result.RefreshToken != null ? HashRefreshToken(result.RefreshToken) : null;
+            requireRefreshToken.RefreshToken = refreshTokenHash;
+
             async Task UpdateUser(DbContext dbContext)
             {
                 var dbUsers = IdentityAuth.ResolveDbUsers<TUser>(dbContext);
                 await dbUsers.Where(x => x.Id.Equals(user.Id))
                     .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(x => ((IRequireRefreshToken)x).RefreshToken, requireRefreshToken.RefreshToken)
-                        .SetProperty(x => ((IRequireRefreshToken)x).RefreshTokenExpiry, requireRefreshToken.RefreshTokenExpiry)).ConfigAwait();
+                        .SetProperty(x => ((IRequireRefreshToken)x).RefreshToken, refreshTokenHash)
+                        .SetProperty(x => ((IRequireRefreshToken)x).RefreshTokenExpiry, result.RefreshTokenExpiry)).ConfigAwait();
             }
 
             if (req == null)
@@ -633,7 +647,7 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
                 await UpdateUser(dbContext).ConfigAwait();
             }
 
-            return requireRefreshToken;
+            return result;
         }
 
         return null;
@@ -648,10 +662,11 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
         var refreshToken = req.GetJwtRefreshToken();
         if (InvalidateRefreshTokenOnLogout && refreshToken != null)
         {
+            var refreshTokenHash = HashRefreshToken(refreshToken);
             await using var dbContext = IdentityAuth.ResolveDbContext<TUser>(req.GetServiceProvider());
             var dbUsers = IdentityAuth.ResolveDbUsers<TUser>(dbContext);
 
-            await dbUsers.Where(x => ((IRequireRefreshToken)x).RefreshToken!.Equals(refreshToken))
+            await dbUsers.Where(x => ((IRequireRefreshToken)x).RefreshToken!.Equals(refreshTokenHash))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(x => ((IRequireRefreshToken)x).RefreshToken, null as string)
                     .SetProperty(x => ((IRequireRefreshToken)x).RefreshTokenExpiry, null as DateTime?)).ConfigAwait();
@@ -661,11 +676,13 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
 
     public async Task<string> CreateAccessTokenFromRefreshTokenAsync(string refreshToken, IRequest? req = null)
     {
+        var refreshTokenHash = HashRefreshToken(refreshToken);
+
         async Task<TUser> GetUser(DbSet<TUser> dbUsers)
         {
             var now = DateTime.UtcNow;
             var user = await dbUsers
-                .Where(x => ((IRequireRefreshToken)x).RefreshToken == refreshToken)
+                .Where(x => ((IRequireRefreshToken)x).RefreshToken == refreshTokenHash)
                 .SingleOrDefaultAsync();
 
             if (user == null)
@@ -686,7 +703,7 @@ public class IdentityJwtAuthProvider<TUser,TRole,TKey> :
             if (ExtendRefreshTokenExpiryAfterUsage != null)
             {
                 var updatedDate = DateTime.UtcNow.Add(ExtendRefreshTokenExpiryAfterUsage.Value);
-                await dbUsers.Where(x => ((IRequireRefreshToken)x).RefreshToken!.Equals(refreshToken))
+                await dbUsers.Where(x => ((IRequireRefreshToken)x).RefreshToken!.Equals(refreshTokenHash))
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => ((IRequireRefreshToken)x).RefreshTokenExpiry, updatedDate)).ConfigAwait();
             }

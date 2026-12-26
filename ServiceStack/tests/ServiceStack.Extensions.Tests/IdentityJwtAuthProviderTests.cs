@@ -483,6 +483,97 @@ public class IdentityJwtAuthProviderTests
         Assert.That(response.Result, Is.EqualTo("Hello, test"));
     }
 
+    static async Task<T> ExecUserAsync<T>(Func<ApplicationDbContext, ApplicationUser, Task<T>> fn)
+    {
+        using var scope = HostContext.AppHost.GetApplicationServices().CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await fn(db, await db.Users.SingleAsync(x => x.UserName == Username));
+    }
+
+    static Task<string?> GetSavedRefreshTokenAsync() => ExecUserAsync((_, user) => Task.FromResult(user.RefreshToken));
+
+    static async Task<string?> GetAccessTokenAsync(string refreshToken)
+    {
+        var client = GetClient();
+        await client.SendAsync(new GetAccessToken { RefreshToken = refreshToken });
+        return client.GetTokenCookie();
+    }
+
+    static void AssertInvalidRefreshToken(string refreshToken)
+    {
+        var ex = Assert.ThrowsAsync<WebServiceException>(() => GetAccessTokenAsync(refreshToken));
+        Assert.That(ex!.StatusCode, Is.EqualTo((int)HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    public async Task Only_saves_hash_of_RefreshToken()
+    {
+        var refreshToken = await GetRefreshTokenAsync();
+        var saved = await GetSavedRefreshTokenAsync();
+
+        Assert.That(saved, Is.Not.Null.And.Not.EqualTo(refreshToken));
+        Assert.That(saved, Is.EqualTo(IdentityJwtAuthProvider<ApplicationUser, IdentityRole, string>.HashRefreshToken(refreshToken)));
+        Assert.That(await GetAccessTokenAsync(refreshToken), Is.Not.Null);
+        AssertInvalidRefreshToken(saved!);
+    }
+
+    [Test]
+    public async Task Does_not_accept_RefreshToken_saved_as_plain_text()
+    {
+        await ExecUserAsync(async (db, user) =>
+        {
+            user.RefreshToken = "PlainTextToken";
+            user.RefreshTokenExpiry = DateTime.UtcNow.AddDays(1);
+            return await db.SaveChangesAsync();
+        });
+        AssertInvalidRefreshToken("PlainTextToken");
+    }
+
+    [Test]
+    public async Task Using_RefreshToken_extends_its_expiry()
+    {
+        var refreshToken = await GetRefreshTokenAsync();
+        await ExecUserAsync(async (db, user) =>
+        {
+            user.RefreshTokenExpiry = DateTime.UtcNow.AddDays(1);
+            return await db.SaveChangesAsync();
+        });
+        await GetAccessTokenAsync(refreshToken);
+        var expiry = await ExecUserAsync((_, user) => Task.FromResult(user.RefreshTokenExpiry));
+        Assert.That(expiry, Is.GreaterThan(DateTime.UtcNow.AddDays(80)));
+    }
+
+    [Test]
+    public async Task Logout_invalidates_RefreshToken()
+    {
+        var refreshToken = await GetRefreshTokenAsync();
+        var client = await GetClientWithRefreshToken(refreshToken);
+        await client.SendAsync(new Authenticate { provider = "logout" });
+
+        Assert.That(await GetSavedRefreshTokenAsync(), Is.Null);
+        AssertInvalidRefreshToken(refreshToken);
+    }
+
+    [Test]
+    public async Task ConvertSessionToToken_returns_usable_RefreshToken()
+    {
+        await GetRefreshTokenAsync(); // User already has a saved token
+
+        var client = GetClient();
+        await client.SendAsync(new Authenticate
+        {
+            provider = "credentials",
+            UserName = Username,
+            Password = Password,
+            Meta = new() { [Keywords.Ignore] = "jwt" },
+        });
+        await client.SendAsync(new ConvertSessionToToken());
+
+        var refreshToken = client.GetRefreshTokenCookie();
+        Assert.That(refreshToken, Is.Not.Null.And.Not.EqualTo(await GetSavedRefreshTokenAsync()));
+        Assert.That(await GetAccessTokenAsync(refreshToken), Is.Not.Null);
+    }
+
     [Test]
     public async Task Can_authenticate_with_BearerToken_in_MQ()
     {
