@@ -60,6 +60,10 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
         if (req.IsInProcessRequest())
             return;
 
+        // The body can populate the Request DTO but isn't part of the cache key, so its response can't be shared
+        if (HasRequestBody(req))
+            return;
+
         var feature = HostContext.GetPlugin<HttpCacheFeature>();
         if (feature == null)
             throw new NotSupportedException(ErrorMessages.CacheFeatureMustBeEnabled.LocalizeFmt(req, "[CacheResponse]"));
@@ -130,6 +134,10 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
 
         req.SetItem(Keywords.CacheInfo, cacheInfo);
     }
+
+    // Chunked requests don't have a Content-Length
+    static bool HasRequestBody(IRequest req) =>
+        req.ContentLength > 0 || !string.IsNullOrEmpty(req.GetHeader(HttpHeaders.TransferEncoding));
 }
 
 public static class CacheResponseExtensions

@@ -318,6 +318,66 @@ public class CacheResponseTests
         AssertEquals(response, request);
     }
 
+#if NETCORE
+    [TestCase("GET", null, MimeTypes.Json, "{\"Value\":\"body\"}", false)]
+    [TestCase("GET", null, MimeTypes.Json, "{\"Value\":\"body\"}", true)]
+    [TestCase("GET", null, MimeTypes.Jsv, "{Value:body}", false)]
+    [TestCase("GET", null, MimeTypes.FormUrlEncoded, "Value=body", false)]
+    [TestCase("POST", "GET", MimeTypes.Json, "{\"Value\":\"body\"}", false)]
+    [TestCase("POST", "HEAD", MimeTypes.Json, "{\"Value\":\"body\"}", false)]
+    public async Task Does_not_cache_requests_with_a_body(string method, string methodOverride, string contentType, string body, bool chunked)
+    {
+        // new URL for each test, which only the first request to populate the cache can change
+        var id = Interlocked.Increment(ref bodyRequestId);
+        var cachedUrl = Config.ListeningOn.CombineWith($"/cache/clientmaxage/{id}");
+
+        using var client = new HttpClient();
+        async Task<(ClientCacheMaxAge Dto, HttpResponseMessage Response)> SendAsync(bool withBody)
+        {
+            var req = new HttpRequestMessage(new HttpMethod(withBody ? method : "GET"), cachedUrl);
+            req.Headers.Add(HttpHeaders.Accept, MimeTypes.Json);
+            if (withBody)
+            {
+                req.Content = new StringContent(body, System.Text.Encoding.UTF8, contentType);
+                if (methodOverride != null)
+                    req.Headers.Add(HttpHeaders.XHttpMethodOverride, methodOverride);
+                if (chunked)
+                    req.Headers.TransferEncodingChunked = true;
+            }
+            var res = await client.SendAsync(req);
+            res.EnsureSuccessStatusCode();
+            return ((await res.Content.ReadAsStringAsync()).FromJson<ClientCacheMaxAge>(), res);
+        }
+
+        ClientCacheMaxAge.Count = 0;
+        var fromBody = await SendAsync(withBody: true);
+        Assert.That(ClientCacheMaxAge.Count, Is.EqualTo(1));
+        Assert.That(fromBody.Response.Headers.CacheControl, Is.Null);
+        Assert.That(fromBody.Response.Content.Headers.LastModified, Is.Null);
+
+        // Not populated by the request with a body
+        var first = await SendAsync(withBody: false);
+        Assert.That(ClientCacheMaxAge.Count, Is.EqualTo(2));
+        Assert.That(first.Dto.Id, Is.EqualTo(id));
+        Assert.That(first.Dto.Value, Is.Null);
+        Assert.That(first.Response.Headers.CacheControl, Is.Not.Null);
+
+        // Requests without a body are still cached
+        var second = await SendAsync(withBody: false);
+        Assert.That(ClientCacheMaxAge.Count, Is.EqualTo(2));
+        Assert.That(second.Dto.Value, Is.Null);
+
+        // Doesn't use or replace the cached response
+        await SendAsync(withBody: true);
+        Assert.That(ClientCacheMaxAge.Count, Is.EqualTo(3));
+        var last = await SendAsync(withBody: false);
+        Assert.That(ClientCacheMaxAge.Count, Is.EqualTo(3));
+        Assert.That(last.Dto.Value, Is.Null);
+    }
+
+    private static int bodyRequestId = 1000;
+#endif
+
     [Test]
     public async Task Does_cache_duplicate_requests_async()
     {
