@@ -125,6 +125,12 @@ namespace ServiceStack.Auth
         public CreateApiKeyDelegate GenerateApiKey { get; set; }
 
         /// <summary>
+        /// Whether an API Key is well-formed. Other keys are rejected without querying the Auth Repository.
+        /// (default up to 256 printable ASCII characters)
+        /// </summary>
+        public Func<string, bool> IsValidApiKey { get; set; } = ApiKeyUtils.IsValidApiKey;
+
+        /// <summary>
         /// Run custom filter after API Key is created
         /// </summary>
         public Action<ApiKey> CreateApiKeyFilter { get; set; }
@@ -292,7 +298,7 @@ namespace ServiceStack.Auth
 
         protected virtual async Task<ApiKey> GetApiKeyAsync(IRequest req, string apiKey)
         {
-            if (string.IsNullOrEmpty(apiKey))
+            if (string.IsNullOrEmpty(apiKey) || !IsValidApiKey(apiKey))
                 return null;
 
             var manageApiKeys = HostContext.AppHost.AssertManageApiKeysAsync(req);
@@ -411,6 +417,8 @@ namespace ServiceStack.Auth
                 foreach (var keyType in KeyTypes)
                 {
                     var key = GenerateApiKey(env, keyType, KeySizeBytes);
+                    if (!IsValidApiKey(key))
+                        throw new NotSupportedException("Generated API Key is not allowed by ApiKeyAuthProvider.IsValidApiKey");
 
                     var apiKey = new ApiKey
                     {

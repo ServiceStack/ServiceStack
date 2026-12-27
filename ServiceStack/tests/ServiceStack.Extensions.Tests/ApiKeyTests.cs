@@ -267,4 +267,69 @@ public class ApiKeyTests
         var apiSecured = await client.ApiAsync(new SecuredApiKey { Name = "Restricted" });
         Assert.Throws<WebServiceException>(() => apiSecured.ThrowIfError());
     }
+
+    static readonly string LongestKey = "ak-" + new string('a', 253);
+
+    static readonly string[] MalformedKeys = ["", LongestKey + "a", AnonKey + "\0", AnonKey + "\n", AnonKey + "\u00AD", AnonKey + "\u00E9"];
+
+    static ApiKeysFeature CreateFeature(OrmLiteConnectionFactory dbFactory, System.Action onOpen = null) => new() {
+        UseDb = () => {
+            onOpen?.Invoke();
+            return dbFactory.OpenDbConnection();
+        }
+    };
+
+    [Test]
+    public async Task Malformed_ApiKeys_are_rejected_without_querying_the_database()
+    {
+        var opened = 0;
+        var feature = CreateFeature(new OrmLiteConnectionFactory(":memory:", SqliteDialect.Provider), () => opened++);
+        var source = new ApiKeysFeatureSource(feature);
+
+        foreach (var key in MalformedKeys)
+        {
+            Assert.That(await source.GetApiKeyAsync(key), Is.Null);
+            Assert.That(await source.GetApiKeyFromDbAsync(key), Is.Null);
+            // Would throw if it queried the null connection
+            Assert.That(feature.GetApiKey(null, key), Is.Null);
+            Assert.That(await feature.GetApiKeyAsync(null, key), Is.Null);
+        }
+        Assert.That(opened, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task Can_use_longest_ApiKey_but_not_create_malformed_ApiKeys()
+    {
+        var feature = CreateFeature(new OrmLiteConnectionFactory(":memory:", SqliteDialect.Provider));
+        using var db = feature.OpenDb();
+        feature.InitSchema(db);
+
+        feature.Insert(db, new() { Key = LongestKey });
+        Assert.That((await new ApiKeysFeatureSource(feature).GetApiKeyFromDbAsync(LongestKey))!.Key, Is.EqualTo(LongestKey));
+        Assert.That(feature.IsValidApiKey(feature.GenerateApiKey()));
+
+        Assert.Throws<System.ArgumentException>(() => feature.Insert(db, new() { Key = LongestKey + "a" }));
+        Assert.That(feature.ApiKeyCount(db), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Can_allow_custom_ApiKeys_with_IsValidApiKey()
+    {
+        var customKey = "ak-" + new string('a', 400);
+        var feature = CreateFeature(new OrmLiteConnectionFactory(":memory:", SqliteDialect.Provider));
+        feature.IsValidApiKey = key => key.Length <= 500;
+        using var db = feature.OpenDb();
+        feature.InitSchema(db);
+
+        feature.Insert(db, new() { Key = customKey });
+        Assert.That((await new ApiKeysFeatureSource(feature).GetApiKeyFromDbAsync(customKey))!.Key, Is.EqualTo(customKey));
+    }
+
+    [Test]
+    public async Task Does_not_allow_access_with_malformed_ApiKey()
+    {
+        var client = new JsonApiClient(ListeningOn) { BearerToken = LongestKey + "a" };
+        var api = await client.ApiAsync(new SecuredApiKey { Name = "Secured" });
+        Assert.That(api.Error!.Message, Is.EqualTo("Invalid API Key"));
+    }
 }

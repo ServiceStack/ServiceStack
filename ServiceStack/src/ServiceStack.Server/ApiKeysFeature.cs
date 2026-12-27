@@ -10,6 +10,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ServiceStack.Auth;
 using ServiceStack.Configuration;
 using ServiceStack.Data;
 using ServiceStack.DataAnnotations;
@@ -29,6 +30,13 @@ public class ApiKeysFeature : IPlugin, IConfigureServices, IRequiresSchema, Mode
     public string? HttpHeader = HttpHeaders.XApiKey;
     public TimeSpan? CacheDuration = TimeSpan.FromMinutes(10);
     public Func<string>? ApiKeyGenerator { get; set; }
+
+    /// <summary>
+    /// Whether an API Key is well-formed. Other keys can't be created and are rejected without querying the database.
+    /// (default up to 256 printable ASCII characters)
+    /// </summary>
+    public Func<string, bool> IsValidApiKey { get; set; } = ApiKeyUtils.IsValidApiKey;
+
     public TimeSpan? DefaultExpiry { get; set; }
     public ConcurrentDictionary<int, DateTime> LastUsedApiKeys { get; set; } = new();
     public ConcurrentDictionary<string, IApiKey> ValidApiKeys { get; } = new();
@@ -354,6 +362,8 @@ public class ApiKeysFeature : IPlugin, IConfigureServices, IRequiresSchema, Mode
     {
         if (string.IsNullOrEmpty(to.Key))
             to.Key = GenerateApiKey();
+        if (!IsValidApiKey(to.Key))
+            throw new ArgumentException("API Key is not allowed by ApiKeysFeature.IsValidApiKey", nameof(ApiKey.Key));
         if (string.IsNullOrEmpty(to.VisibleKey))
             to.VisibleKey = to.Key[..(ApiKeyPrefix?.Length ?? 0)] + "***" + to.Key[^3..];
         if (string.IsNullOrEmpty(to.Name))
@@ -389,8 +399,12 @@ public class ApiKeysFeature : IPlugin, IConfigureServices, IRequiresSchema, Mode
         await db.InsertAllAsync(apiKeys);
     }
     
-    public ApiKey? GetApiKey(IDbConnection db, string key) => db.Single<ApiKey>(x => x.Key == key);
-    public async Task<ApiKey?> GetApiKeyAsync(IDbConnection db, string key) => await db.SingleAsync<ApiKey>(x => x.Key == key).ConfigAwait();
+    public ApiKey? GetApiKey(IDbConnection db, string key) => IsValidApiKey(key)
+        ? db.Single<ApiKey>(x => x.Key == key)
+        : null;
+    public async Task<ApiKey?> GetApiKeyAsync(IDbConnection db, string key) => IsValidApiKey(key)
+        ? await db.SingleAsync<ApiKey>(x => x.Key == key).ConfigAwait()
+        : null;
 
     public ApiKey? GetApiKeyById(IDbConnection db, int id) => db.SingleById<ApiKey>(id);
     public async Task<ApiKey?> GetApiKeyByIdAsync(IDbConnection db, int id) => await db.SingleByIdAsync<ApiKey>(id).ConfigAwait();
@@ -448,6 +462,9 @@ public class ApiKeysFeatureSource(ApiKeysFeature feature) : IApiKeySource
 {
     public async Task<IApiKey?> GetApiKeyFromDbAsync(string key)
     {
+        if (!feature.IsValidApiKey(key))
+            return null;
+
         using var db = feature.OpenDb();
         var apiKey = await db.SingleAsync<ApiKeysFeature.ApiKey>(x => x.Key == key);
         if (apiKey == null) 

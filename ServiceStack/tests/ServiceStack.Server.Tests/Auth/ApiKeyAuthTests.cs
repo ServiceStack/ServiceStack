@@ -198,5 +198,46 @@ namespace ServiceStack.Server.Tests.Auth
 
             apiKeyAuth.AllowInHttpParams = false;
         }
+
+        [Test]
+        public void Malformed_ApiKeys_are_rejected_without_querying_the_database()
+        {
+            var queries = 0;
+            var origFilter = OrmLiteConfig.BeforeExecFilter;
+            OrmLiteConfig.BeforeExecFilter = dbCmd => {
+                if (dbCmd.CommandText.Contains("\"ApiKey\""))
+                    queries++;
+            };
+            try
+            {
+                WebServiceException CallWith(string apiKey) => Assert.Throws<WebServiceException>(() =>
+                    new JsonServiceClient(ListeningOn).Send(new RequiresAuth { BearerToken = apiKey, Name = "foo" }));
+
+                var unknownKey = CallWith("unknown");
+                Assert.That(queries, Is.EqualTo(1));
+
+                foreach (var apiKey in new[] { new string('a', 257), liveKey.Id + "\0", liveKey.Id + "\u00AD" })
+                {
+                    var malformedKey = CallWith(apiKey);
+                    Assert.That(malformedKey.StatusCode, Is.EqualTo(unknownKey.StatusCode));
+                    Assert.That(malformedKey.Message, Is.EqualTo(unknownKey.Message));
+                }
+                Assert.That(queries, Is.EqualTo(1));
+            }
+            finally
+            {
+                OrmLiteConfig.BeforeExecFilter = origFilter;
+            }
+        }
+
+        [Test]
+        public void Does_not_generate_ApiKeys_it_would_reject()
+        {
+            var provider = new ApiKeyAuthProvider();
+            Assert.That(provider.GenerateNewApiKeys("1").All(x => provider.IsValidApiKey(x.Id)));
+
+            provider.KeySizeBytes = 256;
+            Assert.Throws<NotSupportedException>(() => provider.GenerateNewApiKeys("1"));
+        }
     }
 }
