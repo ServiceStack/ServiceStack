@@ -131,6 +131,11 @@ public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStr
 
                 var options = host.CreateEndpointOptions();
                 string[] autoBatchVerbs = [HttpMethods.Post];
+                string[] formatVerbs = [HttpMethods.Get, HttpMethods.Post, HttpMethods.Put, HttpMethods.Patch, HttpMethods.Delete];
+                var formats = appHost.ContentTypes.ContentTypeFormats
+                    .Where(x => appHost.ContentTypes.GetStreamSerializerAsync(x.Value) != ContentTypes.UnknownContentTypeSerializer)
+                    .Select(x => x.Key)
+                    .ToList();
                 
                 // Map /api/{Request} routes
                 var apis = routeBuilder.MapGroup(apiPath);
@@ -156,6 +161,15 @@ public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStr
                     {
                         handler(builder, operation, operation.Method, apiPath + "/" + requestType.Name);
                     }
+
+                    // Map /api/{Request}.{Format} routes for each API, there's no generic {name}.{format} route
+                    // as it can't have the authorization, rate limiting or custom conventions of the API it executes
+                    var isNamedApi = appHost.Metadata.OperationNamesMap.TryGetValue(operation.Name.ToLowerInvariant(), out var namedOperation)
+                        && namedOperation == operation;
+                    if (isNamedApi)
+                    {
+                        apis.MapEndpointAliases(builder, formats.Select(x => "/" + requestType.Name + "." + x), formatVerbs);
+                    }
                     
                     // Register implicit AutoBatch APIs for HTTP POST/PUT/PATCH requests
                     if (verb.Any(HttpUtils.HasRequestBody) && operation.ResponseType != null && operation.ResponseType != typeof(byte[]) && operation.ResponseType != typeof(System.IO.Stream))
@@ -169,51 +183,11 @@ public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStr
                         {
                             handler(batchBuilder, operation, operation.Method, apiPath + "/" + requestType.Name + "[]");
                         }
+                        if (isNamedApi)
+                        {
+                            apis.MapEndpointAliases(batchBuilder, formats.Select(x => "/" + requestType.Name + "[]." + x), formatVerbs);
+                        }
                     }
-                }
-
-                // Map /api/{Request}.{Format} routes
-                foreach (var entry in appHost.ContentTypes.ContentTypeFormats)
-                {
-                    var serializer = appHost.ContentTypes.GetStreamSerializerAsync(entry.Value);
-                    if (serializer == ContentTypes.UnknownContentTypeSerializer)
-                        continue;
-            
-                    // Literal operation routes take precedence over the generic format route. A
-                    // bound operation must never fall through to an endpoint without its policy.
-                    foreach (var operation in appHost.Metadata.OperationsMap.Values)
-                    {
-                        var (policy, disabled) = host.Options.ResolveRateLimiting(operation);
-                        if (policy == null && !disabled) continue;
-                        var requestName = operation.RequestType.Name;
-                        var formatPath = requestName + "." + entry.Key;
-                        var formatBuilder = apis.MapMethods(formatPath,
-                            new[] { HttpMethods.Get, HttpMethods.Post, HttpMethods.Put, HttpMethods.Patch, HttpMethods.Delete },
-                            (HttpResponse response, HttpContext httpContext) =>
-                                httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:requestName));
-                        host.ConfigureOperationEndpoint(formatBuilder, operation, options);
-                        formatBuilder.WithMetadata<string>(contentType:entry.Value);
-                    }
-
-                    apis.MapGet("{name}." + entry.Key, (string name, HttpContext httpContext) => 
-                            httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:name))
-                        .WithMetadata<string>(contentType:entry.Value);
-                    
-                    apis.MapPost("{name}." + entry.Key, (string name, HttpContext httpContext) => 
-                            httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:name))
-                        .WithMetadata<string>(contentType:entry.Value);
-                    
-                    apis.MapPut("{name}." + entry.Key, (string name, HttpContext httpContext) => 
-                            httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:name))
-                        .WithMetadata<string>(contentType:entry.Value);
-                    
-                    apis.MapPatch("{name}." + entry.Key, (string name, HttpContext httpContext) => 
-                            httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:name))
-                        .WithMetadata<string>(contentType:entry.Value);
-                    
-                    apis.MapDelete("{name}." + entry.Key, (string name, HttpContext httpContext) => 
-                            httpContext.ProcessRequestAsync(ApiHandlers.JsonEndpointHandler(apiPath, httpContext.Request.Path), apiName:name))
-                        .WithMetadata<string>(contentType:entry.Value);
                 }
             });
 #endif

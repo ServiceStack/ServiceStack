@@ -168,6 +168,7 @@ public abstract class AppSelfHostBase : ServiceStackHost, IAppHostNetCore, IConf
                 string? routeRule = null;
                 try
                 {
+                    RouteHandlerBuilder? getBuilder = null;
                     foreach (var routeVerb in routeVerbs)
                     {
                         if (!EndpointVerbs.TryGetValue(routeVerb, out verb))
@@ -183,18 +184,16 @@ public abstract class AppSelfHostBase : ServiceStackHost, IAppHostNetCore, IConf
                         {
                             handler(pathBuilder, operation, routeVerb, route.Path);
                         }
+
+                        if (routeVerb == HttpMethods.Get)
+                            getBuilder = pathBuilder;
                     }
                     
                     // Add /custom/path.{format} routes for GET requests
-                    if (routeVerbs.Contains(HttpMethods.Get) && !route.Path.Contains('.') && !route.Path.Contains('*'))
+                    if (getBuilder != null && !route.Path.Contains('.') && !route.Path.Contains('*'))
                     {
                         routeRule = $"[GET] {route.Path}.format";
-                        var pathBuilder = routeBuilder.MapMethods(route.Path + ".{format}", EndpointVerbs[HttpMethods.Get], 
-                            (string format, HttpResponse response, HttpContext httpContext) =>
-                                HandleRequestAsync(requestType, httpContext));
-                        
-                        ConfigureOperationEndpoint(pathBuilder, operation, options)
-                            .WithMetadata<string>(route.Path + ".format");
+                        routeBuilder.MapEndpointAliases(getBuilder, [route.Path + ".{format}"], [HttpMethods.Get]);
                     }
                 }
                 catch (Exception e)

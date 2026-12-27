@@ -11,7 +11,7 @@ The initial release covers HTTP requests executed through ASP.NET Core endpoint 
 ## Relevant code today
 
 - `AppHostBase.NetCore.cs` maps explicit routes in `MapUserDefinedRoutes()` and invokes `ConfigureOperationEndpoint()` for each route builder. `ServiceStackOptions.RouteHandlerBuilders` can add endpoint conventions after basic endpoint configuration.
-- `PredefinedRoutesFeature.cs` maps `/api/{Request}`, autobatch, and generic `{name}.{format}` routes. `AppHostBase.NetCore.cs` also maps explicit `.{format}` routes. Some variants do not currently call `RouteHandlerBuilders`; those gaps matter for enforcement.
+- `PredefinedRoutesFeature.cs` maps `/api/{Request}`, autobatch, and their `.{format}` routes. `AppHostBase.NetCore.cs` also maps explicit `.{format}` routes. All `.{format}` routes are mapped with `MapEndpointAliases()`, which reuses the metadata, conventions and filters of the endpoint they execute.
 - `ServiceMetadata.Add()` gathers request DTO `[Tag]` attributes into `Operation.Tags`. `[Tag]` allows multiple instances, so an operation may have multiple tags.
 - `ServiceStackOptions.MapEndpoints()` enables endpoint mapping. Its default `force: true` disables ordinary ServiceStack service routing, which is needed to prevent a limited operation from being reachable through an unmetered legacy path.
 - `ServiceStack.Kestrel/AppSelfHostBase.cs` duplicates part of the endpoint mapping logic. A shared helper should avoid different behavior between ASP.NET Core hosts and self-hosting.
@@ -103,7 +103,7 @@ Inventory every public HTTP path that can invoke an `Operation`:
 - `/api/{Request}.{format}` and other configured content-format routes.
 - Legacy `/json/reply/{Request}`, `/json/oneway/{Request}`, and other handler routes if the host still allows them.
 
-The first three must carry the effective policy. `PredefinedRoutesFeature` currently maps generic `{name}.{format}` endpoints, which cannot receive a different static named policy for each request DTO. When API rate-limiting bindings are enabled, replace or precede these generic routes with operation-specific format endpoints, or use one Microsoft policy whose partition factory safely resolves the operation and its configured limit. Prefer operation-specific endpoint registration for consistency with `RequireRateLimiting`; retain generic routes only for unbound operations if they cannot reach a bound operation. Test route precedence and all supported format/verb combinations.
+The first three must carry the effective policy. There are no generic `{name}.{format}` endpoints, as they cannot receive a different static named policy for each request DTO. Test route precedence and all supported format/verb combinations.
 
 Require `MapEndpoints(force: true)` when either rate-limiting attribute or a programmatic binding is present. If an application selects `force: false`, `use: false`, or omits endpoint mapping, fail startup with actionable guidance rather than expose a bypass. Confirm that ServiceStack catch-all/fallback handlers cannot execute a bound operation outside the rate-limiter middleware. Requests through `IMessageService`, in-process gateways, and jobs remain outside this HTTP feature.
 

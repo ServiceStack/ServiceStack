@@ -382,12 +382,7 @@ public abstract class AppHostBase : ServiceStackHost, IAppHostNetCore, IConfigur
                                 else
                                 {
                                     existingRoutes[routeRule] = route;
-                                    var pathBuilderFmt = routeBuilder.MapMethods(routePath, [verb], 
-                                        (string format, HttpResponse response, HttpContext httpContext) =>
-                                            HandleRequestAsync(requestType, httpContext));
-                            
-                                    ConfigureOperationEndpoint(pathBuilderFmt, operation, options)
-                                        .WithMetadata<string>(routePath);
+                                    routeBuilder.MapEndpointAliases(pathBuilder, [routePath], [verb]);
                                 }
                             }
                         }
@@ -770,6 +765,48 @@ public static class NetCoreAppHostExtensions
             builder.DisableRateLimiting();
         else if (policy != null)
             builder.RequireRateLimiting(policy);
+    }
+
+    /// <summary>
+    /// Map additional routes which execute an existing endpoint, with all its metadata (e.g. authorization and
+    /// rate limiting policies), conventions and filters, so they can't be used to avoid what's configured on it.
+    /// </summary>
+    public static void MapEndpointAliases(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder routeBuilder,
+        RouteHandlerBuilder endpoint, IEnumerable<string> patterns, string[] verbs)
+    {
+        // Endpoints are built in the order they're mapped, so the existing endpoint is always built before its aliases
+        EndpointBuilder? source = null;
+        endpoint.Finally(x => source = x);
+
+        foreach (var pattern in patterns)
+        {
+            RequestDelegate notConfigured = _ =>
+                throw new InvalidOperationException($"'{pattern}' was not configured from its endpoint");
+            var alias = routeBuilder.MapMethods(pattern, verbs, notConfigured);
+            alias.Finally(x =>
+            {
+                if (source?.RequestDelegate == null)
+                    throw new InvalidOperationException($"The endpoint for '{pattern}' has not been built");
+
+                x.RequestDelegate = source.RequestDelegate;
+                var httpMethods = x.Metadata.OfType<Microsoft.AspNetCore.Routing.IHttpMethodMetadata>().ToList();
+                x.Metadata.Clear();
+                foreach (var metadata in source.Metadata)
+                {
+                    // Endpoint names must be unique
+                    if (metadata is Microsoft.AspNetCore.Routing.IHttpMethodMetadata
+                        or Microsoft.AspNetCore.Routing.IEndpointNameMetadata
+                        or Microsoft.AspNetCore.Routing.IRouteNameMetadata)
+                        continue;
+                    x.Metadata.Add(metadata);
+                }
+                foreach (var metadata in httpMethods)
+                {
+                    x.Metadata.Add(metadata);
+                }
+                x.Metadata.Add(new Microsoft.AspNetCore.Routing.ExcludeFromDescriptionAttribute());
+            });
+        }
     }
 
     public static void AddRequestDtoAttributes(RouteHandlerBuilder builder, Operation operation, string verb, string route)
