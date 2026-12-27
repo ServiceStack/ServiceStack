@@ -29,7 +29,8 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
     public CacheControl CacheControl { get; set; }
 
     /// <summary>
-    /// Vary cache per user
+    /// Vary cache per authenticated user, or per session for anonymous requests with a ServiceStack Session.
+    /// Requests without either aren't cached.
     /// </summary>
     public bool VaryByUser { get; set; }
 
@@ -82,7 +83,12 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
         }
 
         if (VaryByUser)
-            modifiers += (modifiers.Length > 0 ? "+" : "") + "user:" + req.GetSessionId();
+        {
+            var userKey = await GetUserCacheKeyAsync(req).ConfigAwait();
+            if (userKey == null)
+                return;
+            modifiers += (modifiers.Length > 0 ? "+" : "") + userKey;
+        }
 
         if (VaryByRoles is { Length: > 0 })
         {
@@ -133,6 +139,20 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
             return;
 
         req.SetItem(Keywords.CacheInfo, cacheInfo);
+    }
+
+    // Identity Auth doesn't use ServiceStack Session Ids, so they can't be relied on to identify the user.
+    // Clients can choose their Session Id, so it needs a different prefix to not match the key of a user.
+    static async Task<string> GetUserCacheKeyAsync(IRequest req)
+    {
+        await req.GetSessionAsync().ConfigAwait(); // load async, GetUserId() uses the loaded session
+        var userId = req.GetUserId();
+        if (!string.IsNullOrEmpty(userId))
+            return "user:" + userId;
+        var sessionId = req.GetSessionId();
+        return !string.IsNullOrEmpty(sessionId)
+            ? "session:" + sessionId
+            : null;
     }
 
     // Chunked requests don't have a Content-Length

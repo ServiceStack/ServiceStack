@@ -237,6 +237,18 @@ public class CacheResponseTests
         {
             PreRequestFilters.Add((req, res) =>
             {
+                var userHeader = req.GetHeader("X-user");
+                if (userHeader != null)
+                {
+                    req.SetItem(Keywords.Session, new AuthUserSession
+                    {
+                        UserAuthId = userHeader,
+                        UserAuthName = userHeader,
+                        IsAuthenticated = true,
+                    });
+                    return;
+                }
+
                 var roleHeader = req.GetHeader("X-role");
                 if (roleHeader == null)
                     return;
@@ -437,7 +449,7 @@ public class CacheResponseTests
     [Test]
     public void Does_vary_cache_by_UserSession()
     {
-        ServerCacheOnly.Count = 0;
+        ServerCacheUser.Count = 0;
         var request = new ServerCacheUser { Id = 3, Value = "foo" };
 
         var response = Config.ListeningOn.CombineWith(request.ToGetUrl())
@@ -460,6 +472,40 @@ public class CacheResponseTests
 
         Assert.That(ServerCacheUser.Count, Is.EqualTo(2));
         AssertEquals(response, request);
+    }
+
+    [Test]
+    public async Task Does_vary_cache_by_authenticated_user()
+    {
+        // Don't send Session cookies from other tests
+        using var client = new HttpClient(new HttpClientHandler { UseCookies = false });
+        async Task<int> CountAfter(string user, string sessionId)
+        {
+            var request = new ServerCacheUser { Id = 4, Value = "foo" };
+            var req = new HttpRequestMessage(HttpMethod.Get, Config.ListeningOn.CombineWith(request.ToGetUrl()));
+            req.Headers.Add(HttpHeaders.Accept, MimeTypes.Json);
+            if (user != null)
+                req.Headers.Add("X-user", user);
+            if (sessionId != null)
+                req.Headers.Add("X-ss-id", sessionId);
+            var res = await client.SendAsync(req);
+            res.EnsureSuccessStatusCode();
+            AssertEquals((await res.Content.ReadAsStringAsync()).FromJson<ServerCacheUser>(), request);
+            return ServerCacheUser.Count;
+        }
+
+        var count = ServerCacheUser.Count;
+        Assert.That(await CountAfter("userA", "a1"), Is.EqualTo(count + 1));
+        Assert.That(await CountAfter("userA", "a1"), Is.EqualTo(count + 1));
+        // Same user in a different session
+        Assert.That(await CountAfter("userA", "a2"), Is.EqualTo(count + 1));
+        // Different user, even with the same Session Id
+        Assert.That(await CountAfter("userB", "a1"), Is.EqualTo(count + 2));
+        // A Session Id can't be used to access the cache of a user
+        Assert.That(await CountAfter(null, "userA"), Is.EqualTo(count + 3));
+        // Not cached without a user or session
+        Assert.That(await CountAfter(null, null), Is.EqualTo(count + 4));
+        Assert.That(await CountAfter(null, null), Is.EqualTo(count + 5));
     }
 
     [Test]
