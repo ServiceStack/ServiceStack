@@ -70,6 +70,45 @@ public class AppTaskTests
         }
     }
 
+    // ran before the AppHost is initialized | ran after it's initialized
+    [TestCase("early1;early2", 0, "early1,early2", null, "")]
+    [TestCase("after", null, "", 0, "after")]
+    [TestCase("early1;after", null, "early1", 0, "after")]
+    [TestCase("after;early1", null, "", 0, "after,early1")]
+    [TestCase("early1;after;early2", null, "early1", 0, "after,early2")]
+    [TestCase("unknown;after", 1, "", null, "")]
+    [TestCase("fails;after", 1, "", null, "")]
+    [TestCase("early1;after;fails", null, "early1", 3, "after")]
+    [TestCase("early1;after;unknown", null, "early1", 3, "after")]
+    public void Tasks_registered_with_RegisterAfterInit_wait_for_an_initialized_AppHost(
+        string appTasks, int? earlyExitCode, string ranEarly, int? afterExitCode, string ranAfter)
+    {
+        var hold = AppTasks.Instance;
+        try
+        {
+            AppTasks.Instance = new AppTasks();
+            var ran = new System.Collections.Generic.List<string>();
+            AppTasks.Register("early1", _ => ran.Add("early1"));
+            AppTasks.Register("early2", _ => ran.Add("early2"));
+            AppTasks.Register("fails", _ => throw new Exception("failed"));
+            AppTasks.RegisterAfterInit("after", _ => ran.Add("after"));
+            string[] args = ["app.dll", "--AppTasks=" + appTasks];
+
+            Assert.That(AppTasks.RanAsTask(args, afterInit:false), Is.EqualTo(earlyExitCode));
+            Assert.That(string.Join(",", ran), Is.EqualTo(ranEarly));
+            if (earlyExitCode != null)
+                return; // the App exits
+
+            ran.Clear();
+            Assert.That(AppTasks.RanAsTask(args, afterInit:true), Is.EqualTo(afterExitCode));
+            Assert.That(string.Join(",", ran), Is.EqualTo(ranAfter));
+        }
+        finally
+        {
+            AppTasks.Instance = hold;
+        }
+    }
+
     [Test]
     public void RanAsTask_returns_null_without_AppTasks() =>
         Assert.That(AppTasks.RanAsTask(["app.dll"]), Is.Null);

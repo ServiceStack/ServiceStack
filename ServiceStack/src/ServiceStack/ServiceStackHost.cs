@@ -220,6 +220,10 @@ public abstract partial class ServiceStackHost
 
         Service.GlobalResolver = Instance = this;
 
+#if NET8_0_OR_GREATER
+        AppCheck.RegisterTasks();
+#endif
+
         RegisterLicenseKey(AppSettings.GetNullableString("servicestack:license"));
 
         var scanAssemblies = new List<Assembly>(ServiceAssemblies);
@@ -758,6 +762,12 @@ public abstract partial class ServiceStackHost
     public List<ResponseStatus> StartUpErrors { get; set; } = [];
 
     /// <summary>
+    /// Checks to run for each /_dev/status request and by --AppTasks=check, by name.
+    /// Return what needs attention, if anything.
+    /// </summary>
+    public Dictionary<string, Func<IEnumerable<DevAttention>>> Checks { get; } = new();
+
+    /// <summary>
     /// Captured Unobserved Async Errors
     /// </summary>
     public List<ResponseStatus> AsyncErrors { get; set; } = [];
@@ -1098,6 +1108,13 @@ public abstract partial class ServiceStackHost
     /// </summary>
     public virtual void OnStartupException(Exception ex)
     {
+        // Report all Startup Exceptions, instead of stopping at the first one
+        if (AppTasks.IsRunAsAppTask(AppCheck.TaskName))
+        {
+            this.StartUpErrors.Add(DtoUtils.CreateErrorResponse(null, ex).GetResponseStatus());
+            return;
+        }
+
         if (Config.StrictMode == true || Config.DebugMode)
         {
             if (Config.DebugMode && Config.StrictMode != true)

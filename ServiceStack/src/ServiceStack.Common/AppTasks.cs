@@ -56,6 +56,20 @@ public class AppTasks
     public static void Register(string taskName, Action<string[]> appTask)
     {
         Instance.Tasks[taskName] = appTask;
+        Instance.afterInitTasks.Remove(taskName);
+    }
+
+    private readonly HashSet<string> afterInitTasks = [];
+    private int nextTask; // tasks before this have already run
+
+    /// <summary>
+    /// Register a Task that needs an initialized AppHost, e.g. its plugins and APIs. It runs at the end of
+    /// UseServiceStack(), before the server and its hosted services start, irrespective of when AppTasks.Run() is called.
+    /// </summary>
+    public static void RegisterAfterInit(string taskName, Action<string[]> appTask)
+    {
+        Instance.Tasks[taskName] = appTask;
+        Instance.afterInitTasks.Add(taskName);
     }
 
     public static string? GetAppTaskCommands() => GetAppTaskCommands(Environment.GetCommandLineArgs());
@@ -75,13 +89,25 @@ public class AppTasks
 
     public static bool IsRunAsAppTask() => GetAppTaskCommands() != null;
 
+    /// <summary>
+    /// Whether the App is being run with this AppTask
+    /// </summary>
+    public static bool IsRunAsAppTask(string taskName) =>
+        GetAppTaskCommands()?.Split(';').Any(x => x.LeftPart(':') == taskName) == true;
+
     public static int? RanAsTask() => RanAsTask(Environment.GetCommandLineArgs());
 
     /// <summary>
     /// Run the AppTasks in the command-line args. Returns null if there are none, 0 if they all succeeded or the
     /// 1-based index of the first AppTask that failed or is not registered.
     /// </summary>
-    public static int? RanAsTask(string[] commandLineArgs)
+    public static int? RanAsTask(string[] commandLineArgs) => RanAsTask(commandLineArgs, afterInit:true);
+
+    /// <summary>
+    /// When not afterInit, it stops before the first AppTask that needs an initialized AppHost and returns null so the
+    /// App continues to start. The remaining AppTasks run when it's next called with afterInit.
+    /// </summary>
+    public static int? RanAsTask(string[] commandLineArgs, bool afterInit)
     {
         var appTasksStr = GetAppTaskCommands(commandLineArgs);
         if (appTasksStr != null)
@@ -90,7 +116,7 @@ public class AppTasks
             if (tasks.Count > 0)
             {
                 var appTasks = appTasksStr.Split(';');
-                for (var i = 0; i < appTasks.Length; i++)
+                for (var i = Instance.nextTask; i < appTasks.Length; i++)
                 {
                     var appTaskWithArgs = appTasks[i];
                     var appTask = appTaskWithArgs.LeftPart(':');
@@ -104,10 +130,21 @@ public class AppTasks
                         return i + 1; // an unknown AppTask is a failure, so typos don't exit with success
                     }
 
+                    if (!afterInit && Instance.afterInitTasks.Contains(appTask))
+                    {
+                        Instance.nextTask = i;
+                        return null;
+                    }
+
                     try
                     {
                         Instance.Log.Info($"Running AppTask '{appTask}'...");
                         taskFn(args);
+                    }
+                    catch (InfoException e) // expected failures, where a StackTrace doesn't help
+                    {
+                        Instance.Log.Error($"Failed to run AppTask '{appTask}': {e.Message}");
+                        return i + 1;
                     }
                     catch (Exception e)
                     {
@@ -125,9 +162,21 @@ public class AppTasks
         return null;
     }
 
-    public static void Run(Action? onExit=null)
+    public static void Run(Action? onExit=null) => Run(onExit, afterInit:false);
+
+    /// <summary>
+    /// Run the remaining AppTasks when any of them need an initialized AppHost, otherwise when they run is unchanged
+    /// </summary>
+    public static void RunAfterInit(Action? onExit=null)
     {
-        var exitCode = RanAsTask();
+        var tasks = GetAppTaskCommands()?.Split(';').Skip(Instance.nextTask);
+        if (tasks?.Any(x => Instance.afterInitTasks.Contains(x.LeftPart(':'))) == true)
+            Run(onExit, afterInit:true);
+    }
+
+    private static void Run(Action? onExit, bool afterInit)
+    {
+        var exitCode = RanAsTask(Environment.GetCommandLineArgs(), afterInit);
         if (exitCode != null)
         {
             onExit?.Invoke();

@@ -130,7 +130,10 @@ SQL parameters may hold personal data, so apply CORE-009's access rules. Service
 
 ## CORE-007: Headless project checks with machine-readable results
 
-- Status: In progress, prototyping the startup changes. Accepted by the user on 2026-12-28.
+- Status: Implemented for v10.6.2; not yet released or used by a template. Accepted by the user on 2026-12-28.
+- Validation: `AppCheckTests`, `AppTaskTests` and the `ServiceStack.Extensions.Tests` and `ServiceStack.Common.Tests` suites on .NET 10. Copies of `nextjs`, `next-saas`, `blazor-vue` and `mvc` on SQLite report nothing when unchanged, and `nextjs` reports an edited DTO, a missing column, a pending migration and startup exceptions. Not yet run in an App on PostgreSQL, MySQL or SQL Server, where only the Schema Diff itself is tested.
+- Changed from the design below: `AdminDatabaseFeature` checks for pending migrations itself, so Apps don't register their `Migrator`. An App can replace it with its own `Checks["migrations"]`.
+- Deferred: template changes (item 5), which need a release containing it.
 - Owner: ServiceStack. Participants: ServiceStack.Common (`AppTasks`), ServiceStack.Server (schema check) and, after a release includes it, NetCoreTemplates.
 - Agreed: out of date DTOs are a warning, an App's own checks are registered once on the AppHost for both `check` and `/_dev/status`, and the report is text with an optional JSON file.
 - Potential value: High for CI and coding agents, which need one command with a reliable exit code.
@@ -203,7 +206,7 @@ When there are startup errors only those are reported, as the other results can'
 
 ### Bounded implementation approach
 
-1. **Tasks that run after initialization.** Add `AppTasks.RegisterAfterInit(name, task)`. `AppTasks.Run()` runs the tasks before it, then lets the App continue to start. The remaining tasks run at the end of AppHost initialization, before the server and its hosted services start, then the process exits. Tasks keep running in the order given, so `migrate;check` works, and an existing task listed after one of these runs after initialization too. The timing and exit codes of existing tasks don't change.
+1. **Tasks that run after initialization.** Add `AppTasks.RegisterAfterInit(name, task)`. `AppTasks.Run()` runs the tasks before it, then lets the App continue to start. The remaining tasks run at the end of AppHost initialization, before the server and its hosted services start, then the process exits. Tasks keep running in the order given, so `migrate;check` works, and an existing task listed after one of these runs after initialization too. The timing and exit codes of existing tasks don't change. `check` is only registered when it's one of the tasks being run, so `--AppTasks=migrate` still succeeds in an App without any tasks.
 2. **Collect startup exceptions** when running `check`, instead of stopping at the first one.
 3. **Share checks with `/_dev/status`.** Move `Checks` from `DevFeature` to the AppHost, so an App registers a check once for both. `DevFeature.Checks` hasn't been released, so do this before v10.6.2.
 4. **DTO options.** Add `NativeTypesFeature.GenerateDtosOptions` as the default for `GenerateDtos()`, and a `CheckOnly` option that writes nothing.
@@ -224,7 +227,7 @@ Items 1 and 2 are the riskiest and should be prototyped first, with a copy of th
 ### Limits to document
 
 - A project that doesn't compile, or throws outside of ServiceStack such as in `Program.cs`, exits with an error before `check` runs. An existing report file is deleted first when possible, but a compile error leaves it, so rely on the exit code.
-- Plugins that create their own tables or files when the App starts still do. Reading the Schema Diff can create temporary tables.
+- Plugins that create their own tables or files when the App starts still do, e.g. AI Chat writes its `App_Data/chat` provider files. Plugins that load asynchronously (`IRequireLoadAsync`) aren't loaded, as that happens when the server starts. Reading the Schema Diff can create temporary tables.
 - Existing Apps that create an empty database on startup will also do so with `check`, unless they add the same condition as the templates.
 - On Windows, `dotnet run` can't rebuild an App that's running. Use `/_dev/status` there, or stop the App first.
 - In CI, use `--AppTasks=migrate;check` with a new database.

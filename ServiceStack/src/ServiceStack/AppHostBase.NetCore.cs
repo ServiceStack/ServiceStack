@@ -878,7 +878,9 @@ public static class NetCoreAppHostExtensions
             }
         }
 #endif
-        
+
+        AppTasks.RunAfterInit();
+
         return app;
     }
     

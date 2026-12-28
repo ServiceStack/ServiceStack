@@ -48,16 +48,11 @@ public class DevFeature : IPlugin, Model.IHasStringId
     public Dictionary<string, DevEndpoint> Endpoints { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Additional checks to run each time the status is requested, by name. Return what needs attention, if anything.
-    /// </summary>
-    public Dictionary<string, Func<IEnumerable<DevAttention>>> Checks { get; } = new();
-
-    /// <summary>
     /// How many distinct request errors and warnings to remember
     /// </summary>
     public int MaxRequestAttention { get; set; } = 20;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
@@ -175,7 +170,7 @@ public class DevFeature : IPlugin, Model.IHasStringId
         var startupTasks = StartupTasks.Instance;
         var runsStartupTasks = appHost.Config.DebugMode && startupTasks?.Tasks.Count > 0;
         var attention = new List<DevAttention>();
-        attention.AddRange(appHost.StartUpErrors.Map(x => ToAttention("startup", x)));
+        attention.AddRange(appHost.StartUpErrors.Map(AppCheck.ToAttention));
         attention.AddRange(appHost.AsyncErrors.Map(x => ToAttention("async", x)));
 
         if (startupTasks != null)
@@ -203,20 +198,9 @@ public class DevFeature : IPlugin, Model.IHasStringId
                 });
         }
 
-        foreach (var check in Checks)
+        foreach (var check in appHost.Checks)
         {
-            try
-            {
-                foreach (var item in check.Value())
-                {
-                    item.Source ??= check.Key;
-                    attention.Add(item);
-                }
-            }
-            catch (Exception e)
-            {
-                attention.Add(new(DevAttention.Error, check.Key, $"Check failed: {e.Message}"));
-            }
+            attention.AddRange(AppCheck.GetAttention(check.Key, check.Value));
         }
 
         lock (requestAttention)
@@ -421,36 +405,6 @@ public static class DevFeatureExtensions
 /// An endpoint under the DevFeature.BasePath, whose result is returned as JSON
 /// </summary>
 public record DevEndpoint(string Description, Func<HttpContext, Task<object>> Handler);
-
-/// <summary>
-/// Something in the App a developer or AI Agent should look at
-/// </summary>
-public class DevAttention(string severity, string? source, string message)
-{
-    public const string Error = "error";
-    public const string Warning = "warning";
-
-    public string Severity { get; set; } = severity;
-    /// <summary>
-    /// What reported it, defaults to the name of the check
-    /// </summary>
-    public string? Source { get; set; } = source;
-    public string Message { get; set; } = message;
-    /// <summary>
-    /// How to resolve it
-    /// </summary>
-    public string? Hint { get; set; }
-    /// <summary>
-    /// The file it's in, with its line number if known
-    /// </summary>
-    public string? At { get; set; }
-    /// <summary>
-    /// When it last happened, compare with when the App was last changed to see if it still happens
-    /// </summary>
-    public DateTime? LastSeen { get; set; }
-
-    internal DevAttention Clone() => (DevAttention)MemberwiseClone();
-}
 
 public class DevStatus
 {

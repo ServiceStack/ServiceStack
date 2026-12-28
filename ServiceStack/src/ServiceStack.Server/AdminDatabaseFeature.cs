@@ -17,7 +17,7 @@ using ServiceStack.Text;
 
 namespace ServiceStack;
 
-public class AdminDatabaseFeature : IPlugin, IConfigureServices, Model.IHasStringId, IPreInitPlugin, IPostInitPlugin
+public class AdminDatabaseFeature : IPlugin, IConfigureServices, Model.IHasStringId, IPreInitPlugin, IPostInitPlugin, IAppCheck
 {
     public string Id { get; set; } = Plugins.AdminDatabase;
     public string AdminRole { get; set; } = RoleNames.Admin;
@@ -250,9 +250,88 @@ public class AdminDatabaseFeature : IPlugin, IConfigureServices, Model.IHasStrin
 
     public void Register(IAppHost appHost)
     {
+        // After the App has registered its own checks, which can replace this one
+        appHost.AfterInitCallbacks.Add(host => {
+            if (host is ServiceStackHost ssHost && !ssHost.Checks.ContainsKey(MigrationsCheck))
+                ssHost.Checks[MigrationsCheck] = () => GetPendingMigrations(host);
+        });
+
         // Not before App Tasks like migrations, when the differences would be out of date
         if (LogSchemaDiff && !AppTasks.IsRunAsAppTask())
             appHost.AfterInitCallbacks.Add(host => Task.Run(() => LogSchemaDiffs(host)));
+    }
+
+    private const string MigrationsCheck = "migrations";
+
+    private Migrator? migrator;
+
+    // The App's migrations that haven't been run, which are read without running them
+    private IEnumerable<DevAttention> GetPendingMigrations(IAppHost appHost)
+    {
+        if (migrator == null)
+        {
+            var dbFactory = appHost.TryResolve<IDbConnectionFactory>();
+            if (dbFactory == null)
+                return [];
+            migrator = new Migrator(dbFactory, GetMigrationTypes(appHost).Select(x => x.Assembly).Distinct().ToArray());
+        }
+        if (migrator.MigrationTypes.Length == 0)
+            return [];
+        return migrator.GetPendingMigrations().Map(x =>
+            new DevAttention(DevAttention.Error, MigrationsCheck, $"{x.Name} has not been run") {
+                Hint = "Run: dotnet run --AppTasks=migrate",
+            });
+    }
+
+    string IAppCheck.CheckName => "schema";
+
+    // The differences between the models and tables of each database. Only missing tables and columns are errors, as
+    // queries always fail without them.
+    IEnumerable<DevAttention> IAppCheck.Check(AppCheckContext context)
+    {
+        var appHost = context.AppHost;
+        var dbFactory = appHost.TryResolve<IDbConnectionFactory>();
+        if (dbFactory == null)
+            return context.NotApplicable();
+        if (context.Attention.Any(x => x.Source == MigrationsCheck))
+            return [context.NotChecked("as there are migrations to run first")];
+
+        var to = new List<DevAttention>();
+        var namedConnections = new List<string?> { null };
+        namedConnections.AddRange(dbFactory.GetNamedConnections().Keys);
+        foreach (var namedConnection in namedConnections)
+        {
+            var modelTypes = GetModelTypes(appHost, namedConnection);
+            if (modelTypes.Count == 0)
+                continue;
+
+            var suffix = namedConnection != null ? $" ({namedConnection} database)" : "";
+            try
+            {
+                using var db = namedConnection != null
+                    ? dbFactory.Open(namedConnection, ConfigureDb)
+                    : dbFactory.Open(ConfigureDb);
+                var diff = db.GetSchemaDiff(modelTypes.ToArray());
+                foreach (var change in diff.Changes)
+                {
+                    // How other changes are made, and an index that was added to the database on purpose
+                    if (change.Type is SchemaChangeType.RebuildTable or SchemaChangeType.IndexNotInModel)
+                        continue;
+                    var isError = change.Type is SchemaChangeType.CreateTable or SchemaChangeType.AddColumn;
+                    to.Add(new(isError ? DevAttention.Error : DevAttention.Warning, null, change.Description + suffix) {
+                        Hint = isError
+                            ? $"Add a migration, or write one with: dotnet run --AppTasks=migrate.new{(namedConnection != null ? ":" + namedConnection : "")}"
+                            : null,
+                    });
+                }
+                to.AddRange(diff.Warnings.Map(x => new DevAttention(DevAttention.Warning, null, x + suffix)));
+            }
+            catch (Exception e)
+            {
+                to.Add(new(DevAttention.Error, null, $"Could not compare the models of the {namedConnection ?? "main"} database: {e.Message}"));
+            }
+        }
+        return to;
     }
 
     /// <summary>

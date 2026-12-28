@@ -246,12 +246,12 @@ public class DevFeatureTests(bool useEndpoints)
     public async Task Runs_checks_including_pending_migrations()
     {
         var dbFactory = new OrmLiteConnectionFactory(dbPath, SqliteDialect.Provider);
-        await StartAsync("Development", configure: feature => {
-            var migrator = new Migrator(dbFactory, typeof(DevMigration1000), typeof(DevMigration1001));
-            feature.Checks["migrations"] = () => migrator.GetPendingMigrations()
-                .Select(x => new DevAttention(DevAttention.Warning, null, $"{x.Name} has not been run"));
-            feature.Checks["broken"] = () => throw new Exception("check failed");
-        });
+        await StartAsync("Development");
+        var migrator = new Migrator(dbFactory, typeof(DevMigration1000), typeof(DevMigration1001));
+        var checks = ServiceStackHost.Instance.Checks;
+        checks["migrations"] = () => migrator.GetPendingMigrations()
+            .Select(x => new DevAttention(DevAttention.Warning, null, $"{x.Name} has not been run"));
+        checks["broken"] = () => throw new Exception("check failed");
 
         async Task<string[]> pending() => Attention(await GetJsonAsync("/_dev/status"), "migrations")
             .Select(x => x.GetProperty("message").GetString()!.LeftPart(' ')).ToArray();
