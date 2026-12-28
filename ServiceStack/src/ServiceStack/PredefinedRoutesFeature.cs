@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
 using ServiceStack.Host.Handlers;
 using ServiceStack.NativeTypes.CSharp;
 using ServiceStack.Web;
@@ -14,9 +16,16 @@ using ServiceStack.Host;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 #endif
 
 namespace ServiceStack;
+
+#if NET8_0_OR_GREATER
+/// <summary>Identifies the fallback route for APIs that don't exist</summary>
+internal sealed class UnknownApiMetadata;
+#endif
 
 public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStringId
 {
@@ -36,6 +45,12 @@ public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStr
     /// Whether to Exclude pre-defined routes from ASP .NET Core Metadata / Swagger UI / etc
     /// </summary>
     public bool ExcludeFromDescription { get; set; }
+
+    /// <summary>
+    /// Whether to disable the fallback route that returns a 404 JSON Error Response for /api/{Request} requests to
+    /// APIs that don't exist, so they're handled by the App's other fallback routes, e.g. /api routes in a Node.js App
+    /// </summary>
+    public bool DisableUnknownApiRoute { get; set; }
 #endif    
 
     public Func<IRequest, Dictionary<string, List<ApiDescription>>> ApiIndex { get; set; } = DefaultApiIndex;
@@ -189,10 +204,75 @@ public class PredefinedRoutesFeature : IPlugin, IAfterInitAppHost, Model.IHasStr
                         }
                     }
                 }
+
+                // Otherwise unknown APIs are handled by the App's fallback route, which for SPAs returns a 200 HTML page.
+                // OPTIONS isn't included so CORS requests are unchanged.
+                if (!DisableUnknownApiRoute && apiPath.Length > 1 && host.Options is { UseEndpointRouting: true, DisableServiceStackRouting: true })
+                {
+                    apis.MapMethods("/{name}", [..formatVerbs, HttpMethods.Head], UnknownApiAsync)
+                        .WithOrder(int.MaxValue) // same as MapFallback(), all other routes are matched first
+                        .WithMetadata(new UnknownApiMetadata())
+                        .AllowAnonymous()
+                        .ExcludeFromDescription();
+                }
             });
 #endif
         }
     }
+
+#if NET8_0_OR_GREATER
+    private static Task UnknownApiAsync(HttpContext context)
+    {
+        var appHost = HostContext.AssertAppHost();
+        var name = context.Request.RouteValues["name"]?.ToString() ?? "";
+        var format = name.IndexOf('.') >= 0 ? name.RightPart('.') : null;
+        var apiName = name.LeftPart('.');
+        var isBatch = apiName.EndsWith("[]");
+        if (isBatch)
+            apiName = apiName.Substring(0, apiName.Length - 2);
+
+        string message;
+        if (appHost.Metadata.OperationNamesMap.TryGetValue(apiName.ToLowerInvariant(), out var operation))
+        {
+            if (format == null || appHost.ContentTypes.ContentTypeFormats.ContainsKey(format))
+            {
+                // The API exists but not for this HTTP Method
+                context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+                context.Response.Headers.Allow = isBatch ? HttpMethods.Post : operation.Method;
+                return Task.CompletedTask;
+            }
+            message = $"API '{operation.Name}' does not support the '{format}' format";
+        }
+        else
+        {
+            message = $"API '{apiName}' does not exist";
+            // Only list API names in Development
+            if (context.RequestServices.GetService<IHostEnvironment>()?.IsDevelopment() == true)
+            {
+                var similar = GetSimilarApi(apiName, context.ToRequest());
+                message += (similar != null ? $". Did you mean '{similar}'?" : ".")
+                    + " If it's new, restart the App.";
+            }
+        }
+
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        context.Response.ContentType = MimeTypes.Json;
+        return context.Response.WriteAsync(new ErrorResponse {
+            ResponseStatus = new() { ErrorCode = nameof(HttpStatusCode.NotFound), Message = message }
+        }.ToJson(), context.RequestAborted);
+    }
+
+    private static string GetSimilarApi(string apiName, IRequest req)
+    {
+        var maxDistance = Math.Min(2, apiName.Length / 3);
+        return HostContext.Metadata.GetOperationNamesForMetadata(req.RequestAttributes)
+            .Select(x => (Name:x, Distance:ApiToolRegistry.EditDistance(x, apiName)))
+            .Where(x => x.Distance <= maxDistance)
+            .OrderBy(x => x.Distance).ThenBy(x => x.Name, StringComparer.Ordinal)
+            .Select(x => x.Name)
+            .FirstOrDefault();
+    }
+#endif
 
     public IHttpHandler GetHandler(IRequest req)
     {

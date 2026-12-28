@@ -374,7 +374,7 @@ public class ApiToolRegistry(ApiToolsConfig config)
         return score;
     }
 
-    static int EditDistance(string left, string right)
+    internal static int EditDistance(string left, string right)
     {
         left = left.ToLowerInvariant();
         right = right.ToLowerInvariant();

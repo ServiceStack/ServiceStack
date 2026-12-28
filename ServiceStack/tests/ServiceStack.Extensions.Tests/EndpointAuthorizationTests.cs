@@ -182,7 +182,8 @@ public class EndpointAuthorizationTests
     {
         var generic = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Select(x => x.RoutePattern.RawText!).Where(x => x.TrimStart('/').StartsWith("api/{")).ToList();
-        Assert.That(generic, Is.Empty);
+        // Only the fallback for unknown APIs, which returns an error without executing an API
+        Assert.That(generic, Is.EqualTo(new[] { "/api/{name}" }));
     }
 
     [Test]

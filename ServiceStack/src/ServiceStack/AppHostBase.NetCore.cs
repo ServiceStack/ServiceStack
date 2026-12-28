@@ -244,6 +244,9 @@ public abstract class AppHostBase : ServiceStackHost, IAppHostNetCore, IConfigur
     public virtual bool ShouldUseEndpointRoute(HttpContext httpContext)
     {
         var endpoint = httpContext.GetEndpoint();
+        // Let any ServiceStack handlers for the path run before the unknown API fallback
+        if (endpoint?.Metadata.GetMetadata<UnknownApiMetadata>() != null)
+            return false;
         var wildcardEndpoint = endpoint is Microsoft.AspNetCore.Routing.RouteEndpoint routeEndpoint && 
                                routeEndpoint.RoutePattern.RawText?.StartsWith("/{") == true &&
                                routeEndpoint.RoutePattern.RawText?.EndsWith('}') == true;
