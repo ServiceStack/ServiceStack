@@ -123,7 +123,8 @@ public static class AppCheck
     public static AppCheckResult Run(ServiceStackHost appHost)
     {
         var context = new AppCheckContext(appHost);
-        context.Attention.AddRange(appHost.StartUpErrors.Map(ToAttention));
+        // The same problem can fail many plugins, e.g. when the database isn't running
+        context.Attention.AddRange(appHost.StartUpErrors.Map(ToAttention).GroupBy(x => x.Message).Select(x => x.First()));
         context.Checked.Add("startup");
 
         if (context.Attention.Count == 0)

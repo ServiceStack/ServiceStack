@@ -164,6 +164,7 @@ public class AppCheckTests
         WriteDtos();
         var appHost = Init();
         appHost.StartUpErrors.Add(new ResponseStatus("Exception", "broken plugin"));
+        appHost.StartUpErrors.Add(new ResponseStatus("Exception", "broken plugin")); // only reported once
         var result = AppCheck.Run(appHost);
 
         Assert.That(result.Ok, Is.False);
