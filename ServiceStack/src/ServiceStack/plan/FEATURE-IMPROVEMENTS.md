@@ -1,6 +1,6 @@
 # ServiceStack accepted feature improvements
 
-CORE-007, CORE-012 and CORE-013 are accepted, no other proposals are. Existing implementation and historical plans are not retroactively classified as newly accepted work.
+CORE-007, CORE-012, CORE-013 and CORE-014 are accepted, no other proposals are. Existing implementation and historical plans are not retroactively classified as newly accepted work.
 
 See [proposals](FEATURE-PROPOSALS.md), [existing capabilities](../FEATURES.md) and [acceptance workflow](../../FEATURES.md#planning-workflow).
 
@@ -82,7 +82,7 @@ Hot Reload can change code without a restart or a new assembly on disk, so the r
 - Status: Implemented for v10.6.2; not yet released or used by a template.
 - Owner: ServiceStack. Participant: ServiceStack.Server.
 - Scope narrowed on 2026-12-25, as `/_dev` is for agents: report only input that was silently ignored, as warnings under `attention` in `/_dev/status`. That is AutoQuery filters that match nothing and unknown properties in JSON Request Bodies. It is always collected in Development, as nobody asks for an explanation of a response that looks right.
-- Dropped unless agents turn out to need them: SQL and timings, resolved user, failed auth rules, the request header and `/_dev/requests/{traceId}`. The original record below describes that wider scope.
+- Dropped unless agents turn out to need them (SQL and input of failed requests were later added by CORE-014): SQL and timings, resolved user, failed auth rules, the request header and `/_dev/requests/{traceId}`. The original record below describes that wider scope.
 - AutoQuery: properties used by custom implementations or Query Filters are not reported, as they may use what AutoQuery does not. `AutoQueryFeature.IgnoreProperties` excludes intended ones. AutoQuery Data is not covered.
 - JSON: covers APIs that use System.Text.Json, the default with `MapEndpoints()` and in all templates, using its type metadata to match what is bound. No ServiceStack.Text hook is needed. Values that cannot be converted already fail with a 400 there, so are not reported. APIs using ServiceStack.Text for requests are not covered. `HostConfig.IgnoreWarningsOnPropertyNames` excludes intended ones.
 - Validation: `DevFeatureAutoQueryTests` and `DevFeatureTests` on .NET 10.
@@ -256,3 +256,145 @@ The main risk is Apps with custom startup code after `AppTasks.Run()`, which did
 - [ServiceStack.OrmLite/Migrator.cs](../../../../ServiceStack.OrmLite/src/ServiceStack.OrmLite/Migrator.cs) (`GetPendingMigrations`)
 - [Tests: AppTaskTests.cs](../../../tests/ServiceStack.Common.Tests/AppTaskTests.cs)
 - [Public docs: app-tasks.md](../../../../../docs.servicestack.net/MyApp/_pages/app-tasks.md)
+
+## CORE-014: Failed requests with their input and SQL
+
+- Status: Implemented for v10.6.2; not yet released or used by a template. Accepted by the user on 2026-12-28, to ship in 10.6.2 instead of waiting for feedback.
+- Agreed: 4xx errors are in `/_dev/requests` but not `/_dev/status`, and SQL string values are hidden unless they're visible in the input.
+- Owner: ServiceStack (`DevFeature`, `DevRequests`).
+- Validation: `DevFeatureTests` on .NET 10, and a copy of `nextjs` on SQLite with a column removed. There, AutoQuery returned the database error as a 400, so only `/_dev/requests` reported it.
+- Added while implementing: query string values that aren't on the DTO are part of the input, e.g. AutoQuery's `NameContains`. A hidden value is also removed wherever else it appears in the input, error, SQL or `/_dev/status` message.
+
+- Potential value: High when the failing request came from a browser, test or another tool, as the agent never saw its input.
+- Relative effort: Small–medium. Hiding secrets reliably is the main work.
+- Confidence: High that the data is available; Medium on how much it helps, which has not been measured.
+- Reviewed: 2026-12-28, by source inspection of this checkout; not prototyped.
+- Would follow the [shared decision](#shared-decision-for-core-012-and-core-013) for `/_dev`: Development only, enabled explicitly, local requests only and only what an agent would act on.
+
+### Relationship to CORE-012
+
+CORE-012 dropped SQL, timings and `/_dev/requests/{traceId}` on 2026-12-25 unless agents turn out to need them. There is still no measured evidence that they do. This proposal is narrower: it covers **failed requests only**, and only the SQL command that failed. Timings, successful SQL, the resolved user and headers stay out.
+
+### Problem and existing behavior
+
+`/_dev/status` reports an unexpected error as its method, path, exception message and source line:
+
+```json
+{
+  "severity": "error",
+  "source": "request",
+  "message": "POST /api/CreateBooking failed with SqliteException: SQLite Error 19: 'NOT NULL constraint failed: Booking.Name'",
+  "at": "/src/MyApp/MyApp.ServiceInterface/BookingServices.cs:42",
+  "lastSeen": "2026-12-28T09:12:44Z"
+}
+```
+
+- It doesn't say what was sent. If a person or a browser test triggered the error, the agent has to guess the input to reproduce it.
+- It doesn't include the SQL. For AutoQuery and CRUD APIs there may be no `at` either, as none of the App's own code is running.
+- Expected errors (4xx) aren't reported at all. That is right for the status, but a form that fails with a 400 in the browser is invisible to the agent.
+
+`ProfilingFeature` and `RequestLogsFeature` have this data and more, but keep every request, include headers and tokens, need Admin access, and are read through Admin APIs.
+
+### Proposed outcome
+
+Errors in `/_dev/status` link to their details, and the status otherwise stays as short as it is now:
+
+```json
+{ "severity": "error", "source": "request", "message": "POST /api/CreateBooking failed with …", "details": "/_dev/requests?id=7" }
+```
+
+`/_dev/requests` returns the latest failed requests, newest first, and `?id=7` returns one:
+
+```json
+{
+  "requests": [{
+    "id": 7,
+    "lastSeen": "2026-12-28T09:12:44Z",
+    "count": 3,
+    "request": "POST /api/CreateBooking",
+    "status": 500,
+    "requestType": "CreateBooking",
+    "input": { "roomNumber": 12, "cost": 100, "accessCode": "(hidden)" },
+    "error": "SqliteException: SQLite Error 19: 'NOT NULL constraint failed: Booking.Name'",
+    "at": "/src/MyApp/MyApp.ServiceInterface/BookingServices.cs:42",
+    "sql": "INSERT INTO \"Booking\" (\"Name\",\"RoomNumber\",\"Cost\") VALUES (@Name,@RoomNumber,@Cost)",
+    "sqlParams": { "@Name": null, "@RoomNumber": 12, "@Cost": 100 }
+  }]
+}
+```
+
+Here the agent can see that `name` was never sent, without reproducing the error.
+
+### What is kept
+
+| Data | Included | Why |
+| --- | --- | --- |
+| Request DTO as bound | Yes, with secrets hidden | What the API received. A property that was sent but isn't on the DTO is already reported by CORE-012. |
+| Failed SQL command | Yes | Usually the cause when `at` is missing. |
+| Validation errors | Yes, for 4xx: field, code and message | What a form got wrong. |
+| Successful SQL | No | Most of it is irrelevant to the error, and collecting it needs every command to be tracked. |
+| Headers, cookies, session, user | No | Mostly secrets. |
+| Raw body, form data, files | No | The DTO covers it. If a body can't be parsed there is no DTO, and the error says why. |
+| Successful responses | No | The caller already has them. |
+
+Failures are kept in memory only, never written to disk or logs, and are lost when the App restarts. That includes a `dotnet watch` restart after an edit, which suits this: earlier errors are out of date.
+
+### Hiding secrets
+
+What an agent reads is usually sent to a model provider, so hide too much rather than too little:
+
+1. **Hide the whole input** of the request types in `RequestLogsFeature.HideRequestBodyForRequestDtoTypes`, which are `Authenticate` and `Register` by default, using the same defaults when that plugin isn't registered.
+2. **Hide properties by name**, at any depth, if the name contains `password`, `secret`, `token`, `apikey`, `accesscode`, `credential`, `connectionstring`, `cardnumber` or `cvv`, ignoring case and underscores. Also hide `[Input(Type = "password")]` properties. Apps can add to the names.
+3. **SQL parameters can't be hidden by name**, as AutoQuery names them `@0`, `@1`. Show numbers, dates, booleans and nulls. Show a string only if the same value is visible in `input`, otherwise show its type and length, e.g. `"(string, 84 chars)"`. A password hash made by the App is then never shown.
+4. **Limit sizes:** strings to 200 characters, collections to 10 items and SQL to 4,000 characters, saying what was cut.
+
+This can't catch everything: a secret in a property called `notes`, a literal concatenated into SQL, or a database error that quotes a value. The last is already possible in `/_dev/status` today. Document it.
+
+### Bounded implementation approach
+
+1. **Record failures where they're already seen.** `DevFeature.AddRequestError` receives the request and exception, and currently ignores errors below 500. Copy the redacted DTO there, as the App may change or dispose it later.
+2. **Capture only failed SQL.** OrmLite raises `WriteCommandError` with the command and exception. Subscribe to that one event, copy the SQL and parameters immediately, because the command is disposed straight afterwards, and associate them with the exception in a `ConditionalWeakTable`. When an error is recorded, look for SQL by walking its inner exceptions. No tracking of successful commands or matching by trace ID is needed.
+3. **Combine repeats.** Use the same rule as `/_dev/status`, message and source line, keeping the latest input and a count, so a polling page can't push out other errors.
+4. **Keep 20**, up to 10 of them 4xx, so expected errors never push out unexpected ones.
+5. Add `requests` to `DevFeature.Endpoints` and `Details` to `DevAttention`. `check` never sets it, as it handles no requests.
+
+### Decisions made
+
+1. **Include 4xx errors in `/_dev/requests`, but not in `/_dev/status`?** Recommended: yes. They are expected, so they don't need attention, but it is the only way for an agent to see why a form failed in someone's browser.
+2. **Hide SQL string values unless they're visible in the input?** Recommended: yes. The alternative, showing all values, is easier to debug with but would expose password hashes and tokens the App generates.
+3. **Ship it in 10.6.2, or after?** Decided: in 10.6.2.
+
+### Acceptance criteria if selected
+
+- A failed CRUD API reports its input and the SQL that failed, including when the exception is wrapped or thrown from an async API.
+- A failed request without SQL, and a successful one, report no SQL.
+- Tests with a known secret in each of these find it nowhere in the response: a hidden request type, a nested property, an AutoQuery parameter, a header, a cookie and a generated hash.
+- 4xx errors never appear in `/_dev/status` or change its `ok`.
+- Limits hold under concurrent failing requests, and an error while recording never changes the App's response.
+- Nothing is subscribed or kept outside Development or when `DevFeature` isn't enabled.
+
+### Limits to document
+
+- SQL run without OrmLite, such as EF Core, Dapper or ADO.NET, isn't captured. The input and error still are.
+- OrmLite's lazy queries (`SelectLazy`, `ColumnLazy`) don't raise `WriteCommandError`. Fixing that in OrmLite is separate.
+- A query that succeeds but returns the wrong rows isn't a failure, so isn't reported.
+- Errors outside ServiceStack, such as in Razor Pages, Blazor or Identity endpoints, aren't covered.
+- With `MapEndpoints()`, which the templates use, ASP.NET Core rejects requests that aren't signed in or don't have the role before ServiceStack sees them, so those 401 and 403 responses aren't included.
+
+### Alternatives and value check
+
+- **Add `sql` and `input` to `/_dev/status`:** one less call, but makes the response agents read most much longer.
+- **Only add the failed SQL to `/_dev/status`:** the smallest step, and avoids most of the redaction work. It is a good fallback if keeping request input is unwelcome.
+- **Enable `ProfilingFeature` in templates:** no new code, but keeps every request and is harder to make safe for agents.
+- **Do nothing:** agents can add logging or write a failing test, which works when they know the input.
+
+### Compatibility, ownership and risks
+
+`ServiceStack` owns it, and already references OrmLite's diagnostic event types for `ProfilingFeature`. No package, endpoint outside `/_dev` or change to existing responses is needed. The main risk is exposing secrets, covered above. CORE-009 could later return the same data as an MCP tool.
+
+### Evidence
+
+- [ServiceStack/DevFeature.cs](../DevFeature.cs): `AddRequestError`, `AddRequestAttention`
+- [ServiceStack/ProfilingFeature.cs](../ProfilingFeature.cs): `HideRequestBodyForRequestDtoTypes`, `ToDiagnosticEntry(OrmLiteDiagnosticEvent)`
+- [ServiceStack/Host/InMemoryRollingRequestLogger.cs](../Host/InMemoryRollingRequestLogger.cs): what request logs keep, including headers and tokens
+- [ServiceStack.OrmLite/OrmLiteExecFilter.cs](../../../../ServiceStack.OrmLite/src/ServiceStack.OrmLite/OrmLiteExecFilter.cs): `WriteCommandError`, `ExecLazy`

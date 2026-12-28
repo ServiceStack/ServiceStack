@@ -34,6 +34,7 @@ Reviewed the request/command pipeline, native metadata generation and schema rou
 | [CORE-011](#core-011-experimental-webmcp-registration-for-auto-components) | Experimental WebMCP registration for Auto components | Later; wait for wider browser support | Speculative: lets browser agents use forms and grids through typed tools. / Small for a prototype. |
 | [CORE-012](#core-012-development-request-explain) | Development request explain | Accepted; implemented, not released | High: puts the reason for a wrong result in the response a coding agent or developer is already reading. / Medium; most of the data exists in ProfilingFeature. |
 | [CORE-013](#core-013-development-status-endpoint) | Development status endpoint | Accepted; implemented, not released | High for coding agents and scripts working against `dotnet watch`. / Small. |
+| [CORE-014](#core-014-failed-requests-with-their-input-and-sql) | Failed requests with their input and SQL | Accepted; implemented, not released | High for coding agents fixing errors they did not cause themselves, e.g. from a browser. / Small–medium; hiding secrets reliably is the main work. |
 | CORE-003 | Correlated operational view | Closed: substantially covered by current implementation | Preserve ID; no new work accepted |
 
 Choose one bounded outcome per candidate before implementation. Customer demand remains unvalidated unless a dated specific source is recorded; browsing the public Ideas category did not establish demand for these particular increments.
@@ -494,6 +495,10 @@ Accepted 2026-12-25 and moved to [FEATURE-IMPROVEMENTS.md](FEATURE-IMPROVEMENTS.
 ## CORE-013: Development status endpoint
 
 Accepted 2026-12-25 and moved to [FEATURE-IMPROVEMENTS.md](FEATURE-IMPROVEMENTS.md#core-013-development-status-endpoint). Status: Implemented, not released.
+
+## CORE-014: Failed requests with their input and SQL
+
+Accepted 2026-12-28 and moved to [FEATURE-IMPROVEMENTS.md](FEATURE-IMPROVEMENTS.md#core-014-failed-requests-with-their-input-and-sql). Status: Implemented, not released.
 
 ## Related work and deliberate exclusions
 

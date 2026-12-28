@@ -89,6 +89,11 @@ public class DevAttention(string severity, string? source, string message)
     /// </summary>
     public DateTime? LastSeen { get; set; }
 
+    /// <summary>
+    /// Where to find out more about it, e.g. the request that failed
+    /// </summary>
+    public string? Details { get; set; }
+
     internal DevAttention Clone() => (DevAttention)MemberwiseClone();
 }
 

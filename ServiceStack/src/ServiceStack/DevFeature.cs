@@ -29,6 +29,7 @@ namespace ServiceStack;
 /// Responses only include what an Agent would act on:
 /// <para>/_dev - lists the available endpoints</para>
 /// <para>/_dev/status - what needs attention and whether the latest change is running</para>
+/// <para>/_dev/requests - the latest failed requests with their input and the SQL that failed</para>
 /// Enable it before UseServiceStack() with:
 /// <para>if (app.Environment.IsDevelopment()) app.UseDevFeature();</para>
 /// It does nothing in other environments, irrespective of DebugMode, and only answers local requests.
@@ -52,6 +53,20 @@ public class DevFeature : IPlugin, Model.IHasStringId
     /// </summary>
     public int MaxRequestAttention { get; set; } = 20;
 
+    /// <summary>
+    /// How many failed requests to remember, up to half can be for expected 4xx errors
+    /// </summary>
+    public int MaxRequests { get; set; } = 20;
+
+    /// <summary>
+    /// Hide the values of properties in failed requests whose names contain any of these, ignoring case, _ and -.
+    /// Use RequestLogsFeature.HideRequestBodyForRequestDtoTypes to hide all properties of a Request DTO.
+    /// </summary>
+    public List<string> HidePropertiesContaining { get; set; } = [
+        "password", "passwd", "secret", "token", "apikey", "privatekey", "accesscode", "authorization", "credential",
+        "connectionstring", "cardnumber", "cvv",
+    ];
+
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -59,11 +74,15 @@ public class DevFeature : IPlugin, Model.IHasStringId
 
     private readonly List<DevAttention> requestAttention = [];
     private readonly DateTime processStartedAt = DateTime.UtcNow;
+    private readonly DevRequests requests;
 
     public DevFeature()
     {
         Endpoints["status"] = new("What needs attention, and whether the latest change is running",
             _ => Task.FromResult<object>(GetStatus()));
+        Endpoints["requests"] = new("The latest failed requests, including 4xx, with their input and the SQL that failed",
+            context => Task.FromResult<object>(new { requests = GetRequests(context.Request.Query["id"]) }));
+        requests = new(this);
     }
 
     /// <summary>
@@ -86,13 +105,17 @@ public class DevFeature : IPlugin, Model.IHasStringId
         }
 
         Current = this;
-        appHost.OnDisposeCallbacks.Add(_ => Current = null);
+        requests.Subscribe();
+        appHost.OnDisposeCallbacks.Add(_ => {
+            Current = null;
+            requests.Dispose();
+        });
 
-        appHost.ServiceExceptionHandlers.Add((req, _, ex) => {
-            AddRequestError(req, ex);
+        appHost.ServiceExceptionHandlers.Add((req, dto, ex) => {
+            AddRequestError(req, dto, ex);
             return null;
         });
-        appHost.UncaughtExceptionHandlers.Add((req, _, _, ex) => AddRequestError(req, ex));
+        appHost.UncaughtExceptionHandlers.Add((req, _, _, ex) => AddRequestError(req, req.Dto, ex));
 
         routeBuilder.MapGet(BasePath + "/{**path}", ProcessRequestAsync)
             .AllowAnonymous()
@@ -122,8 +145,8 @@ public class DevFeature : IPlugin, Model.IHasStringId
             }
             catch (Exception e)
             {
-                statusCode = 500;
-                response = new { error = $"{e.GetType().Name}: {e.Message}" };
+                statusCode = (e as HttpError)?.Status ?? 500;
+                response = new { error = e is HttpError ? e.Message : $"{e.GetType().Name}: {e.Message}" };
             }
             await WriteAsync(context, statusCode, response).ConfigAwait();
         }
@@ -231,17 +254,30 @@ public class DevFeature : IPlugin, Model.IHasStringId
             .Distinct()
             .ToList();
 
-    private void AddRequestError(IRequest req, Exception ex)
+    private List<DevRequest> GetRequests(string? id)
+    {
+        var all = requests.GetAll();
+        if (string.IsNullOrEmpty(id))
+            return all;
+        var request = all.FirstOrDefault(x => x.Id.ToString() == id)
+            ?? throw HttpError.NotFound($"Request '{id}' is no longer available, only the latest are kept until the App restarts");
+        return [request];
+    }
+
+    private void AddRequestError(IRequest req, object? dto, Exception ex)
     {
         try
         {
             ex = ex.UnwrapIfSingleException();
+            var at = GetAppFrame(ex);
+            var request = requests.Add(req, dto, ex, at);
             if (ex.ToStatusCode() < 500)
                 return; // e.g. validation and auth errors are expected responses
 
-            var error = new DevAttention(DevAttention.Error, "request", $"{req.Verb} {req.PathInfo} failed with {ex.GetType().Name}: {ex.Message}") {
-                At = GetAppFrame(ex),
+            var error = new DevAttention(DevAttention.Error, "request", $"{req.Verb} {req.PathInfo} failed with {request.Error}") {
+                At = at,
                 LastSeen = DateTime.UtcNow,
+                Details = $"{HostContext.AppHost?.PathBase}{BasePath}/requests?id={request.Id}",
             };
             AddRequestAttention(error);
         }
@@ -354,7 +390,7 @@ public class DevFeature : IPlugin, Model.IHasStringId
         }
     }
 
-    private static Type? GetGenericArgument(Type type, Type genericInterface, int index) => type.GetInterfaces().Append(type)
+    internal static Type? GetGenericArgument(Type type, Type genericInterface, int index) => type.GetInterfaces().Append(type)
         .FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == genericInterface)?.GetGenericArguments()[index];
 
     // The first frame in the App's own source code

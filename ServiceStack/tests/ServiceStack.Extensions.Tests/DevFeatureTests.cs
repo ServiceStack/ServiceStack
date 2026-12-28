@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
+using ServiceStack.DataAnnotations;
 using ServiceStack.OrmLite;
 
 namespace ServiceStack.Extensions.Tests;
@@ -47,8 +48,70 @@ public class DevFeatureItem
     public string? Sku { get; set; }
 }
 
+public class DevFeatureSql : IPost, IReturn<EmptyResponse>
+{
+    public string? Name { get; set; }
+    public string? UserPassword { get; set; }
+    [Input(Type = "password")]
+    public string? Pin { get; set; }
+    public string? Wrap { get; set; }
+    public DevFeatureSecrets? Nested { get; set; }
+    public List<string>? Tags { get; set; }
+}
+public class DevFeatureSecrets
+{
+    public string? Api_Key { get; set; }
+    public string? Label { get; set; }
+}
+public class DevFeatureHidden : IPost, IReturn<EmptyResponse>
+{
+    public string? Anything { get; set; }
+}
+public class DevFeatureInvalid : IPost, IReturn<EmptyResponse>
+{
+    public string? Email { get; set; }
+}
+public class DevFeatureTable
+{
+    [AutoIncrement]
+    public int Id { get; set; }
+    [Required]
+    public string? Name { get; set; }
+    public string? Password { get; set; }
+    public string? Hash { get; set; }
+    public string? Pin { get; set; }
+    public int Qty { get; set; }
+}
+
 public class DevFeatureServices : Service
 {
+    // Fails as DevFeatureTable.Name is required, or as it does not have a table
+    public async Task<object> Post(DevFeatureSql request)
+    {
+        using var db = new OrmLiteConnectionFactory(":memory:", SqliteDialect.Provider).OpenDbConnection();
+        db.CreateTable<DevFeatureTable>();
+        await db.InsertAsync(new DevFeatureTable { Name = "first" });
+        try
+        {
+            if (request.Name != null)
+                await db.SelectAsync<DevFeatureItem>("Sku LIKE @a OR Sku = @b OR Sku = @c",
+                    new { a = $"%{request.Name}%", b = request.UserPassword, c = "generated-token" });
+            else
+                await db.InsertAsync(new DevFeatureTable {
+                    Password = request.UserPassword, Hash = "generated-hash", Pin = request.Pin, Qty = 7 });
+        }
+        catch (Exception e) when (request.Wrap != null)
+        {
+            throw new Exception(request.Wrap, e);
+        }
+        return new EmptyResponse();
+    }
+
+    public object Post(DevFeatureHidden request) => throw new Exception("hidden boom");
+
+    public object Post(DevFeatureInvalid request) =>
+        throw new ArgumentException("is not an email", nameof(request.Email));
+
     public object Post(DevFeatureOrder request) => request;
 
     public object Get(DevFeatureFails request) => request.NotFound
@@ -72,7 +135,8 @@ public class DevFeatureTests(bool useEndpoints)
 
     class AppHost() : AppHostBase(nameof(DevFeatureTests), typeof(DevFeatureTests).Assembly);
 
-    private async Task StartAsync(string environment, bool debugMode = true, Action<DevFeature>? configure = null, bool enable = true)
+    private async Task StartAsync(string environment, bool debugMode = true, Action<DevFeature>? configure = null, bool enable = true,
+        IPlugin? plugin = null)
     {
         holdTasks = StartupTasks.Instance;
         StartupTasks.Instance = new StartupTasks();
@@ -83,6 +147,8 @@ public class DevFeatureTests(bool useEndpoints)
         // The AppHost scans the whole assembly, which has services with dependencies this host doesn't register
         builder.Host.UseDefaultServiceProvider(o => o.ValidateOnBuild = o.ValidateScopes = false);
         builder.Services.AddLogging(o => o.ClearProviders());
+        if (plugin != null)
+            builder.Services.AddPlugin(plugin);
         builder.Services.AddServiceStack(typeof(DevFeatureTests).Assembly);
 
         var app = builder.Build();
@@ -163,6 +229,119 @@ public class DevFeatureTests(bool useEndpoints)
         Assert.That(error.GetProperty("message").GetString(), Does.Contain("DevFeatureFails").And.Contain("dev boom"));
         Assert.That(error.GetProperty("at").GetString(), Does.Contain("DevFeatureTests.cs:"));
         Assert.That(error.TryGetProperty("lastSeen", out _));
+    }
+
+    private async Task<List<JsonElement>> RequestsAsync(string query = "") =>
+        (await GetJsonAsync("/_dev/requests" + query)).GetProperty("requests").EnumerateArray().ToList();
+
+    private static string? Str(JsonElement el, string name) => el.TryGetProperty(name, out var value) ? value.ToString() : null;
+
+    [Test]
+    public async Task Failed_requests_have_their_input_and_failed_SQL()
+    {
+        await StartAsync("Development");
+        await PostAsync("""{"userPassword":"p@ss-input","pin":"98765","tags":["x"]}""", "/api/DevFeatureSql");
+        await PostAsync("""{"userPassword":"p@ss-input","pin":"98765","tags":["y"]}""", "/api/DevFeatureSql");
+
+        var details = Str(Attention(await GetJsonAsync("/_dev/status"), "request").Single(), "details")!;
+        Assert.That(details, Does.StartWith("/_dev/requests?id="));
+        var request = (await RequestsAsync(details.Substring("/_dev/requests".Length))).Single();
+        Assert.That(Str(request, "request"), Is.EqualTo("POST /api/DevFeatureSql"));
+        Assert.That(Str(request, "requestType"), Is.EqualTo(nameof(DevFeatureSql)));
+        Assert.That(Str(request, "count"), Is.EqualTo("2"));
+        Assert.That(Str(request, "error"), Does.Contain("NOT NULL constraint failed: DevFeatureTable.Name"));
+        Assert.That(Str(request, "at"), Does.Contain("DevFeatureTests.cs:"));
+
+        var input = request.GetProperty("input");
+        Assert.That(Str(input, "tags"), Is.EqualTo("[\"y\"]"), "the latest input");
+        Assert.That(Str(input, "userPassword"), Is.EqualTo("(hidden)"));
+        Assert.That(Str(input, "pin"), Is.EqualTo("(hidden)"));
+
+        Assert.That(Str(request, "sql"), Does.StartWith("INSERT INTO"));
+        var sqlParams = request.GetProperty("sqlParams");
+        Assert.That(sqlParams.GetProperty("@Name").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        Assert.That(sqlParams.GetProperty("@Qty").GetInt32(), Is.EqualTo(7));
+        Assert.That(Str(sqlParams, "@Password"), Is.EqualTo("(hidden)"));
+        Assert.That(Str(sqlParams, "@Pin"), Is.EqualTo("(hidden)"));
+        Assert.That(Str(sqlParams, "@Hash"), Is.EqualTo("(string, 14 chars)"));
+
+        await GetJsonAsync("/_dev/requests?id=999", 404);
+    }
+
+    [Test]
+    public async Task Finds_SQL_of_wrapped_exceptions_and_shows_values_from_the_input()
+    {
+        await StartAsync("Development");
+        await PostAsync("""{"name":"needle","userPassword":"p@ss-input","wrap":"bad p@ss-input"}""", "/api/DevFeatureSql?api_key=key-query&ss-id=session-query&other=shown");
+
+        var request = (await RequestsAsync()).Single();
+        Assert.That(Str(request, "sql"), Does.Contain("LIKE"));
+        Assert.That(request.GetProperty("sqlParams").EnumerateObject().Select(x => x.Value.ToString()),
+            Is.EquivalentTo(new[] { "%needle%", "(hidden)", "(string, 15 chars)" }));
+        Assert.That(Str(request, "error"), Is.EqualTo("Exception: bad (hidden)"));
+        Assert.That(Str(request.GetProperty("input"), "other"), Is.EqualTo("shown"));
+    }
+
+    [Test]
+    public async Task Never_shows_secrets()
+    {
+        await StartAsync("Development", plugin: new RequestLogsFeature {
+            HideRequestBodyForRequestDtoTypes = [typeof(DevFeatureHidden)],
+        });
+        client.DefaultRequestHeaders.Add("Authorization", "Bearer secret-bearer");
+        client.DefaultRequestHeaders.Add("Cookie", "ss-id=secret-cookie");
+        try
+        {
+            await PostAsync("""{"userPassword":"secret-password","pin":"secret-pin","wrap":"has secret-password","nested":{"api_Key":"secret-key","label":"visible"}}""", "/api/DevFeatureSql?token=secret-query&ss-id=secret-session");
+            await PostAsync("""{"anything":"secret-hidden"}""", "/api/DevFeatureHidden?other=secret-other");
+        }
+        finally
+        {
+            client.DefaultRequestHeaders.Clear();
+        }
+        var hidden = (await RequestsAsync()).Single(x => Str(x, "requestType") == nameof(DevFeatureHidden));
+        Assert.That(Str(hidden, "input"), Is.EqualTo("(hidden)"));
+        var json = await client.GetStringAsync("/_dev/requests") + await client.GetStringAsync("/_dev/status");
+        Assert.That(json, Does.Contain("visible").And.Contain("DevFeatureSql"));
+        Assert.That(json, Does.Not.Contain("secret-").And.Not.Contain("generated-"));
+    }
+
+    [Test]
+    public async Task Expected_errors_are_only_in_requests_and_never_replace_unexpected_ones()
+    {
+        await StartAsync("Development", configure: feature => feature.MaxRequests = 4);
+        await PostAsync("""{"email":"nope"}""", "/api/DevFeatureInvalid");
+        var invalid = (await RequestsAsync()).Single();
+        Assert.That(Str(invalid, "status"), Is.EqualTo("400"));
+        Assert.That(Str(invalid.GetProperty("input"), "email"), Is.EqualTo("nope"));
+        Assert.That(invalid.TryGetProperty("sql", out _), Is.False);
+        var status = await GetJsonAsync("/_dev/status");
+        Assert.That(status.GetProperty("ok").GetBoolean());
+        Assert.That(Attention(status, "request"), Is.Empty);
+
+        await client.GetAsync("/api/DevFeatureFails");
+        await PostAsync("{}", "/api/DevFeatureSql");
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(i =>
+            client.GetAsync($"/DevFeatureFails/{i}").ContinueWith(_ => client.GetAsync("/api/DevFeatureFails?NotFound=true")).Unwrap()));
+        await PostAsync("""{"email":"nope"}""", "/api/DevFeatureInvalid");
+
+        var requests = await RequestsAsync();
+        Assert.That(requests.Count, Is.LessThanOrEqualTo(4));
+        Assert.That(requests.Count(x => x.GetProperty("status").GetInt32() >= 500), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task Successful_requests_are_not_kept_and_large_input_is_cut()
+    {
+        await StartAsync("Development");
+        await PostAsync("""{"name":"a"}""");
+        Assert.That(await RequestsAsync(), Is.Empty);
+
+        var tags = string.Join(",", Enumerable.Range(0, 50).Select(x => $"\"tag{x}\""));
+        await PostAsync($"{{\"tags\":[{tags}],\"nested\":{{\"label\":\"{new string('x', 5000)}\"}}}}", "/api/DevFeatureSql");
+        var input = (await RequestsAsync()).Single().GetProperty("input");
+        Assert.That(input.GetProperty("tags").GetArrayLength(), Is.EqualTo(11));
+        Assert.That(Str(input.GetProperty("nested"), "label"), Has.Length.LessThan(250).And.EndsWith("(5000 chars)"));
     }
 
     private async Task<(int Status, string Body)> PostAsync(string json, string path = "/api/DevFeatureOrder")
