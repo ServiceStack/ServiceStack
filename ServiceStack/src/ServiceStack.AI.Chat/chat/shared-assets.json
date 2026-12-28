@@ -280,7 +280,7 @@
     "chat/ui/lib/idb.min.mjs": "09e4d7c95e08fe9079be789bbc9bb25dd32cd22545d992f467b71d9b7c3f41a2",
     "chat/ui/lib/marked.min.mjs": "4111dbfd566e81c049443d843fa818955144b09c390b67d0f0898c7ffa40dbfb",
     "chat/ui/lib/servicestack-client.mjs": "51569f55bce127fd0dda5cefeeb97321bcf09d6a68a97c469373771522a038e7",
-    "chat/ui/lib/servicestack-vue.mjs": "6d0a6761b5ce19c8e0b70bf30b76d276e75e0fe77899e3b9f96d7b9130c9cb98",
+    "chat/ui/lib/servicestack-vue.mjs": "6809ebf61077c9b2124c9cef673a674e827480c0a41718d1d21ee0d0f71484ce",
     "chat/ui/lib/vue-router.min.mjs": "7d1df4187a17235bbcd73c99dba604535d39a5981b6c02925dba67cc5288c65b",
     "chat/ui/lib/vue.min.mjs": "4f54d5bbd4851282c0acf2ca284a7a82c8ff7927261e5e5391479bc462ba95d9",
     "chat/ui/lib/vue.mjs": "ef916e2e15133e4d7db27730348ae6d011842f4fd0c36f7cfbfbf4d5f3d66282",
