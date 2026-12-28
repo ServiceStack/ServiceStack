@@ -27,7 +27,7 @@ Reviewed the request/command pipeline, native metadata generation and schema rou
 | [CORE-004](#core-004-resumable-upload-sessions-over-configured-upload-locations) | Resumable upload sessions over configured upload locations | Later, validate large-file use cases | Medium–high for media/import workloads on unreliable connections. / Large; backend capability and client work are significant. |
 | [CORE-005](#core-005-optional-replayable-notification-feeds-for-server-events) | Optional replayable notification feeds for Server Events | Later, after a concrete notification workflow | Medium for disconnected dashboards and user notifications; live invalidation users may not need it. / Large; durable storage, replay ordering and client changes. |
 | [CORE-006](#core-006-opt-in-startup-contract-checks) | Opt-in startup contract checks | Investigate next | High potential reach: every AutoQuery application, with extra value where coding agents need a clear failure signal. / Small–medium; no new package or build dependency. |
-| [CORE-007](#core-007-headless-project-checks-with-machine-readable-results) | Headless project checks with machine-readable results | Investigate next | High for CI and coding agents, which need one command with a reliable exit code. / Small–medium; running tasks after initialization is the main design question. |
+| [CORE-007](#core-007-headless-project-checks-with-machine-readable-results) | Headless project checks with machine-readable results | Accepted; in progress | High for CI and coding agents, which need one command with a reliable exit code. / Medium; running the checks at the right time without side effects is the main work. |
 | [CORE-008](#core-008-integration-test-kit-for-the-configured-application) | Integration test kit for the configured application | Investigate next with one template | High; tests would exercise the configuration that is deployed. / Medium; global host state and database isolation dominate. |
 | [CORE-009](#core-009-development-only-diagnostics-mcp-server) | Development-only diagnostics MCP server | Later, as a thin adapter over CORE-012 and CORE-013 | High for coding agents diagnosing a running app; low for other users. / Medium; mostly adapters, with a strict exposure policy. |
 | [CORE-010](#core-010-verified-versioned-agent-guidance-for-templates) | Verified, versioned agent guidance for templates | Investigate next | High for applications developed with coding agents. / Small–medium. |
@@ -312,49 +312,7 @@ Conventions are configurable at runtime, so the check must run after configurati
 
 ## CORE-007: Headless project checks with machine-readable results
 
-- Recommendation: Investigate next.
-- Potential value: High for CI and coding agents, which need one command with a reliable exit code.
-- Relative effort: Small–medium; running tasks after initialization is the main design question.
-- Confidence: High; the underlying operations already exist.
-- Customer validation needed: confirm a representative application/workflow and its current workaround before acceptance.
-- Reviewed: 2026-12-25, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
-
-### Problem and existing behavior
-
-`migrate.new` already writes a Schema Diff migration from the command line and `GenerateDtos` already updates DTO files in process, but DTO generation is only wired up as a DebugMode Startup Task. There is no single command that reports whether a project is healthy. Templates call `AppTasks.Run()` from `ConfigureAppHost`, which defaults to `beforeConfigure`: tasks run before plugins load, so a DTO task registered there would see incomplete metadata.
-
-### Proposed outcome
-
-A `check` App Task reporting startup errors, pending migrations, Schema Diff and stale DTOs, and a `dtos` App Task, both with an optional JSON report.
-
-### Bounded implementation approach
-
-1. Add an explicit registration for tasks that need an initialized AppHost, leaving the timing of existing tasks unchanged.
-2. Compose `check` from existing APIs: `StartUpErrors`, the Migrator, Schema Diff, and a non-writing mode of `GenerateDtos`. Include CORE-006 startup findings when enabled.
-3. Write JSON to a named file or cleanly separated output so logs cannot corrupt it.
-
-### Acceptance criteria if selected
-
-- `check` writes no project files and applies no migrations; document that reading Schema Diff can use temporary tables.
-- Each failure category gives a non-zero exit code and is identified in the report.
-- The `dtos` task output is identical to the running app's, including AutoQuery and AutoGen APIs.
-- Existing `migrate*` and `prerender` tasks keep their timing and arguments.
-
-### Alternatives and value check
-
-A documented script that starts the app and calls its endpoints works today, but needs process, port and credential handling. Keep `migrate.new` as the migration writer instead of adding another.
-
-### Compatibility, ownership and risks
-
-App Tasks use 1-based failure indexes as exit codes, so categories belong in the report rather than new exit codes. ServiceStack.Common owns AppTasks; Server owns Schema Diff.
-
-### Evidence
-
-- [ServiceStack.Common/AppTasks.cs](../../ServiceStack.Common/AppTasks.cs)
-- [ServiceStack/NativeTypes/GenerateDtos.cs](../NativeTypes/GenerateDtos.cs)
-- [ServiceStack.Server/AdminDatabaseFeature.cs](../../ServiceStack.Server/AdminDatabaseFeature.cs)
-- [Tests: AppTaskTests.cs](../../../tests/ServiceStack.Common.Tests/AppTaskTests.cs)
-- [Public docs: app-tasks.md](../../../../../docs.servicestack.net/MyApp/_pages/app-tasks.md)
+Accepted on 2026-12-28, see [accepted improvements](FEATURE-IMPROVEMENTS.md#core-007-headless-project-checks-with-machine-readable-results).
 
 ## CORE-008: Integration test kit for the configured application
 

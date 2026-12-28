@@ -1,6 +1,6 @@
 # ServiceStack accepted feature improvements
 
-CORE-012 and CORE-013 are accepted, no other proposals are. Existing implementation and historical plans are not retroactively classified as newly accepted work.
+CORE-007, CORE-012 and CORE-013 are accepted, no other proposals are. Existing implementation and historical plans are not retroactively classified as newly accepted work.
 
 See [proposals](FEATURE-PROPOSALS.md), [existing capabilities](../FEATURES.md) and [acceptance workflow](../../FEATURES.md#planning-workflow).
 
@@ -127,3 +127,129 @@ SQL parameters may hold personal data, so apply CORE-009's access rules. Service
 - [ServiceStack/ProfilingFeature.cs](../ProfilingFeature.cs)
 - [ServiceStack.Server/AutoQueryFeature.cs](../../ServiceStack.Server/AutoQueryFeature.cs)
 - [ServiceStack.Text/Common/DeserializeTypeRefJson.cs](../../../../ServiceStack.Text/src/ServiceStack.Text/Common/DeserializeTypeRefJson.cs)
+
+## CORE-007: Headless project checks with machine-readable results
+
+- Status: In progress, prototyping the startup changes. Accepted by the user on 2026-12-28.
+- Owner: ServiceStack. Participants: ServiceStack.Common (`AppTasks`), ServiceStack.Server (schema check) and, after a release includes it, NetCoreTemplates.
+- Agreed: out of date DTOs are a warning, an App's own checks are registered once on the AppHost for both `check` and `/_dev/status`, and the report is text with an optional JSON file.
+- Potential value: High for CI and coding agents, which need one command with a reliable exit code.
+- Relative effort: Medium; most checks already exist, running them at the right time without side effects is the main work.
+- Confidence: High for the checks, medium for the startup changes until prototyped.
+- Customer validation needed: whether coding agents use it unprompted, and whether it finds problems that building and testing miss.
+- Reviewed: 2026-12-28, by source inspection of this checkout and the local NetCoreTemplates; not prototyped.
+
+### Problem and existing behavior
+
+An agent that changes a data model or DTO can finish with a project that builds but has a migration that was never run, a table that doesn't match its model or DTOs that are out of date. Each can be found today, but in different places: startup logs, `LogSchemaDiff`, `/_dev/status` and the Git diff after the App regenerates its DTOs. All of them need a running App.
+
+The operations exist: `StartUpErrors`, `Migrator.GetPendingMigrations()`, `GetSchemaDiff()` and `GenerateDtos()`. Three things stop them from being combined in an App Task today:
+
+- **App Tasks run too early or too late.** All 16 reviewed templates call `AppTasks.Run()` in `ConfigureAppHost`, before plugins load and APIs are registered, and it exits the process when it finishes. Otherwise tasks run in `OnApplicationStarted`, after the server is listening, which fails when the App is already running on that port, and after hosted services like Background Jobs have started.
+- **Startup exceptions are thrown** in Development, so the App stops at the first one, before any task that could report it.
+- **Starting an App can change it.** All 16 templates create and seed an empty database on startup, after `AppTasks.Run()`.
+
+### Proposed outcome
+
+```sh
+dotnet run --AppTasks=check
+```
+
+This prints what needs attention, and exits with `0` when there are no errors:
+
+```
+check: 1 error, 2 warnings
+
+ERROR migrations: Migration1002 has not been run
+      Run: npm run migrate
+WARN  dtos: ../MyApp.Client/lib/dtos.ts is out of date
+      Run: dotnet run --AppTasks=dtos
+WARN  schema: Not checked, as there are migrations that have not been run
+```
+
+`--AppTasks=check:check.json` also writes the result to a file. It uses the same fields as `/_dev/status`, so agents only need to learn one format:
+
+```json
+{
+  "ok": false,
+  "checked": ["startup", "migrations"],
+  "attention": [
+    { "severity": "error", "source": "migrations", "message": "Migration1002 has not been run", "hint": "Run: npm run migrate" }
+  ]
+}
+```
+
+A second task, `--AppTasks=dtos`, updates DTOs without the App needing to be running.
+
+### Checks
+
+| Check | Reports | Severity | Not checked when |
+| --- | --- | --- | --- |
+| `startup` | Exceptions from the AppHost, its configuration and plugins | Error | Never |
+| `migrations` | OrmLite migrations that have not been run | Error | The App hasn't registered its `Migrator` |
+| `schema` | Tables or columns of a model that are missing from its database | Error | There are pending migrations, or `AdminDatabaseFeature` isn't registered |
+| `schema` | Other differences, e.g. column types, defaults, indexes and extra columns | Warning | As above |
+| `dtos` | DTO files that differ from what the App would generate | Warning | There are no DTO files, or none belong to this App |
+| App checks | Anything the App adds, e.g. pending EF Core migrations | Set by the App | |
+
+When there are startup errors only those are reported, as the other results can't be trusted. A check that couldn't run is a warning and is left out of `checked`, so a skipped check never looks like a pass. A check that throws is an error.
+
+**Avoiding false alarms**
+
+- **Schema:** use `GetSchemaDiff()` as is. It already compares column types as the database reports them, ignores the ASP.NET Core Identity and EF Core tables, and is tested against each supported database. Only missing tables and columns are errors, as these always break queries. Don't report `IndexNotInModel`, as adding an index by hand is valid.
+- **DTOs:** ignore the `Date` and `Version` headers and line endings. `GenerateDtos()` currently only ignores `Date`, so every upgrade of ServiceStack would otherwise report all DTOs as out of date.
+- **DTO location:** 12 of the 15 templates that generate DTOs pass a `Directory` inside a Startup Task, which `check` can't see. Without it, the DTOs of these templates wouldn't be found.
+- **DTO URLs:** DTO files are matched to the App by the URL it's listening on, which isn't known before the server starts. Use the configured URLs instead, and report files that were skipped because their URL didn't match.
+
+### Bounded implementation approach
+
+1. **Tasks that run after initialization.** Add `AppTasks.RegisterAfterInit(name, task)`. `AppTasks.Run()` runs the tasks before it, then lets the App continue to start. The remaining tasks run at the end of AppHost initialization, before the server and its hosted services start, then the process exits. Tasks keep running in the order given, so `migrate;check` works, and an existing task listed after one of these runs after initialization too. The timing and exit codes of existing tasks don't change.
+2. **Collect startup exceptions** when running `check`, instead of stopping at the first one.
+3. **Share checks with `/_dev/status`.** Move `Checks` from `DevFeature` to the AppHost, so an App registers a check once for both. `DevFeature.Checks` hasn't been released, so do this before v10.6.2.
+4. **DTO options.** Add `NativeTypesFeature.GenerateDtosOptions` as the default for `GenerateDtos()`, and a `CheckOnly` option that writes nothing.
+5. **Templates**, after a release includes it: add `"check:app": "dotnet run --AppTasks=check"` to `MyApp/package.json`, move the DTO directory to the plugin option, register the `Migrator` check, skip creating the empty database when running `check`, and tell agents to run it in `AGENTS.md`. Don't name it `check`, which 11 templates already use in `MyApp.Client` for linting and type checks.
+
+Items 1 and 2 are the riskiest and should be prototyped first, with a copy of the `nextjs` template.
+
+### Acceptance criteria if selected
+
+- Exits with `0` only when there are no errors. Warnings don't change the exit code.
+- Doesn't write project files, run migrations, listen on a port or start hosted services. It works while the App is running on its usual port.
+- Reports errors for a missing column, a pending migration and a plugin that throws, and a warning for a changed DTO, each in a new template project, and reports nothing in an unchanged one.
+- An unchanged project reports no schema differences on SQLite, PostgreSQL, MySQL and SQL Server.
+- `migrate`, `migrate.new`, `migrate.revert` and `prerender` keep their timing, arguments and exit codes.
+- `dtos` output is identical to the running App's, including AutoQuery and AutoGen APIs.
+- No new endpoints, packages, build steps or analyzers.
+
+### Limits to document
+
+- A project that doesn't compile, or throws outside of ServiceStack such as in `Program.cs`, exits with an error before `check` runs. An existing report file is deleted first when possible, but a compile error leaves it, so rely on the exit code.
+- Plugins that create their own tables or files when the App starts still do. Reading the Schema Diff can create temporary tables.
+- Existing Apps that create an empty database on startup will also do so with `check`, unless they add the same condition as the templates.
+- On Windows, `dotnet run` can't rebuild an App that's running. Use `/_dev/status` there, or stop the App first.
+- In CI, use `--AppTasks=migrate;check` with a new database.
+
+### Alternatives and value check
+
+- **A script that starts the App and calls `/_dev/status`** works for startup errors and migrations, but needs port, process and timeout handling, and Development.
+- **An integration test** in each template could run the same checks with `dotnet test`. It needs no new timing for App Tasks, but tests use their own database, so they can't find a migration that wasn't run on the developer's.
+- **Running at `OnApplicationStarted`**, as App Tasks do now, avoids item 1 but fails when the App is already running, which is the usual case for an agent.
+
+### Compatibility, ownership and risks
+
+`ServiceStack.Common` owns `AppTasks`, `ServiceStack` owns `check`, startup errors and DTOs, and `ServiceStack.Server` adds the schema check. `ServiceStack` doesn't reference OrmLite, so the App adds the migrations check, as it does for `/_dev/status`. The exit code stays the 1-based index of the task that failed; the report says why.
+
+The main risk is Apps with custom startup code after `AppTasks.Run()`, which didn't run for App Tasks before and will for `check`. Existing tasks aren't affected.
+
+### Evidence
+
+- [ServiceStack.Common/AppTasks.cs](../../ServiceStack.Common/AppTasks.cs)
+- [ServiceStack/AppHostBase.NetCore.cs](../AppHostBase.NetCore.cs) (`OnApplicationStarted`)
+- [ServiceStack/ServiceStackHost.cs](../ServiceStackHost.cs) (`OnStartupException`)
+- [ServiceStack/DevFeature.cs](../DevFeature.cs)
+- [ServiceStack/NativeTypes/GenerateDtos.cs](../NativeTypes/GenerateDtos.cs)
+- [ServiceStack.Server/AdminDatabaseFeature.cs](../../ServiceStack.Server/AdminDatabaseFeature.cs)
+- [ServiceStack.OrmLite/OrmLiteSchemaDiff.cs](../../../../ServiceStack.OrmLite/src/ServiceStack.OrmLite/OrmLiteSchemaDiff.cs)
+- [ServiceStack.OrmLite/Migrator.cs](../../../../ServiceStack.OrmLite/src/ServiceStack.OrmLite/Migrator.cs) (`GetPendingMigrations`)
+- [Tests: AppTaskTests.cs](../../../tests/ServiceStack.Common.Tests/AppTaskTests.cs)
+- [Public docs: app-tasks.md](../../../../../docs.servicestack.net/MyApp/_pages/app-tasks.md)
