@@ -48,8 +48,8 @@ class MyJobCommand(ILogger<MyJobCommand> logger, IBackgroundJobs jobs) : AsyncCo
         var log = Request.CreateJobLogger(jobs, logger);
         log.UpdateStatus(0.1, "Started", "MyCommand Started...");
         Interlocked.Increment(ref Count);
-        LastRequest = Request;
         Requests.Add(request);
+        LastRequest = Request; // last, as tests wait for it
         if (request.WaitMs != null)
         {
             var wait = TimeSpan.FromMilliseconds(request.WaitMs.Value);
@@ -93,9 +93,9 @@ class MyJobCallback(IBackgroundJobs jobs) : SyncCommand<MyResponse>
     public static MyResponse? LastMyResponse { get; set; }
     protected override void Run(MyResponse request)
     {
-        Interlocked.Increment(ref Count);
-        LastRequest = Request;
         LastMyResponse = request;
+        LastRequest = Request;
+        Interlocked.Increment(ref Count);
     }
 }
 
@@ -111,8 +111,8 @@ public class JobServices(IBackgroundJobs jobs) : Service
         var log = Request!.CreateJobLogger(jobs);
         log.UpdateStatus(0.1, "Started", "My API Started...");
         Interlocked.Increment(ref Count);
-        LastRequest = Request;
         Requests.Add(request);
+        LastRequest = Request; // last, as tests wait for it
         log.UpdateStatus(0.9, "Finished", "My API Finished");
         return new MyResponse { Result = $"Hello {request.Id}" };
     }
@@ -270,10 +270,10 @@ class MyScopedCommand(IBackgroundJobs jobs, UserManager<ApplicationUser> userMan
         var log = Request.CreateJobLogger(jobs);
         log.UpdateStatus(0.1, "Started", "MyScopedCommand Started...");
         Interlocked.Increment(ref Count);
-        LastRequest = Request;
         LastUser = Request.GetClaimsPrincipal();
         LastSession = await Request.GetSessionAsync(token: token);
         Requests.Add(request);
+        LastRequest = Request; // last, as tests wait for it
         log.UpdateStatus(0.9, "Finished", "MyScopedCommand Finished");
         return LastResult = await userManager.FindByIdAsync(request.UserId);
     }
@@ -294,10 +294,10 @@ public class JobScopedServices(IBackgroundJobs jobs, UserManager<ApplicationUser
         var log = Request!.CreateJobLogger(jobs);
         log.UpdateStatus(0.1, "Started", "MyScopedCommand Started...");
         Interlocked.Increment(ref Count);
-        LastRequest = Request;
         LastUser = Request.GetClaimsPrincipal();
         LastSession = await Request.GetSessionAsync();
         Requests.Add(request);
+        LastRequest = Request; // last, as tests wait for it
         LastResult = await userManager.FindByIdAsync(request.UserId);;
         log.UpdateStatus(0.9, "Finished", "MyScopedCommand Finished");
         return LastResult;
@@ -450,6 +450,7 @@ public class BackgroundJobsTests
         JobServices.Requests.Clear();
 
         MySyncCommand.Count = 0;
+        MySyncCommand.LastRequest = null;
         AlwaysFailCommand.Count = 0;
         
         DependentJobCommand.Count = 0;
@@ -1047,7 +1048,8 @@ public class BackgroundJobsTests
         Assert.That(task.Options, Is.Null);
 
         // First Scheduled Task should execute immediately
-        Assert.That(await ExecUtils.WaitUntilTrueAsync(() => MySyncCommand.Count == 1), "Count != 1");
+        // It runs twice if the scheduler ran before it was registered again, which makes it due again
+        Assert.That(await ExecUtils.WaitUntilTrueAsync(() => MySyncCommand.LastRequest != null), "LastRequest == null");
         var job = MySyncCommand.LastRequest.GetBackgroundJob();
         Assert.That(job.RequestType, Is.EqualTo(CommandResult.Command));
         AssertNotNulls(job);
@@ -1055,9 +1057,10 @@ public class BackgroundJobsTests
         Assert.That(await ExecUtils.WaitUntilTrueAsync(() => job.Progress >= 1), "job.Progress != 1");
         Assert.That(job.Logs, Is.EqualTo("MyCommand Started...\nMyCommand Finished"));
         
-        task = await db.SingleAsync<ScheduledTask>(x => x.Name == taskName);
+        // The run is recorded after its job is queued, which can be after the job has finished
+        Assert.That(await ExecUtils.WaitUntilTrueAsync(() =>
+            (task = db.Single<ScheduledTask>(x => x.Name == taskName)).LastJobId >= job.Id), "LastJobId was not recorded");
         Assert.That(task.LastRun, Is.GreaterThan(startedAt));
-        Assert.That(task.LastJobId, Is.EqualTo(job.Id));
         Assert.That(job.RefId, Does.StartWith($"scheduled:{task.Id}:"));
 
         Assert.That(feature.Jobs.SetRecurringTaskEnabled(taskName, false), Is.True);
@@ -1070,6 +1073,100 @@ public class BackgroundJobsTests
         Assert.That(task.Enabled, Is.True);
         Assert.That(task.NextRun, Is.Not.Null);
         Assert.That(feature.Jobs.SetRecurringTaskEnabled(taskName, false), Is.True);
+    }
+
+    [Test]
+    public void Recurring_Tasks_are_not_scheduled_until_they_are_saved()
+    {
+        ResetState();
+        var prefix = "saved-" + Guid.NewGuid().ToString("N");
+        var schedule = Schedule.Interval(TimeSpan.FromHours(1));
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        var unsaved = 0;
+        using var started = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+        // What the scheduler sees if it runs while tasks are being registered. Jobs run for a task without its Id
+        // can run twice, or not at all if there are others.
+        var observer = Task.Run(() => {
+            while (!cts.IsCancellationRequested)
+            {
+                if (feature.Jobs.ScheduledTasks.Any(x => x.Id == 0))
+                    Interlocked.Increment(ref unsaved);
+                started.Set();
+            }
+        });
+        var names = Enumerable.Range(0, 20).Select(i => $"{prefix}-{i}").ToList();
+        try
+        {
+            started.Wait();
+            foreach (var name in names)
+                feature.Jobs.RecurringCommand<MyJobCommand>(name, schedule, new MyRequest { Id = 1 });
+        }
+        finally
+        {
+            cts.Cancel();
+            observer.Wait();
+            names.ForEach(feature.Jobs.DeleteRecurringTask);
+        }
+        Assert.That(unsaved, Is.EqualTo(0));
+    }
+
+    [TestCase(1, true)]     // due just before the last occurrence, e.g. first runs and run now, isn't a missed run
+    [TestCase(3600, false)] // the previous occurrence
+    public void Misfire_policy_only_skips_missed_occurrences(int secsBefore, bool runs)
+    {
+        ResetState();
+        var taskName = "misfire-" + Guid.NewGuid().ToString("N");
+        var schedule = Schedule.Cron("0 * * * *");
+        schedule.MisfirePolicy = ScheduleMisfirePolicy.Skip;
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        feature.Jobs.RecurringCommand<MyJobCommand>(taskName, schedule, new MyRequest { Id = 1 });
+        try
+        {
+            var now = DateTime.UtcNow;
+            var hour = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
+            var due = hour.AddSeconds(-secsBefore);
+            using var db = feature.Jobs.OpenDb();
+            db.UpdateOnly(() => new ScheduledTask { NextRun = due }, where: x => x.Name == taskName);
+            feature.Jobs.AssertScheduler().ReloadScheduledTasks();
+            feature.Jobs.TickAsync().Wait();
+
+            ScheduledTask task = null!;
+            Assert.That(ExecUtils.WaitUntilTrue(() =>
+                (task = db.Single<ScheduledTask>(x => x.Name == taskName)).NextRun > now), "NextRun was not updated");
+            Assert.That(task.NextRun, Is.EqualTo(hour.AddHours(1)));
+            Assert.That(task.RunCount, Is.EqualTo(runs ? 1 : 0));
+        }
+        finally
+        {
+            feature.Jobs.DeleteRecurringTask(taskName);
+        }
+    }
+
+    [Test]
+    public void An_invalid_schedule_does_not_change_scheduled_tasks()
+    {
+        ResetState();
+        var taskName = "invalid-" + Guid.NewGuid().ToString("N");
+        var invalid = Schedule.Interval(TimeSpan.FromHours(2));
+        invalid.TimeZoneId = "Not/A_TimeZone";
+        Assert.That(() => feature.Jobs.RecurringCommand<MyJobCommand>(taskName, invalid, new MyRequest { Id = 1 }), Throws.Exception);
+        Assert.That(feature.Jobs.GetScheduledTask(taskName), Is.Null);
+
+        var schedule = Schedule.Interval(TimeSpan.FromHours(1));
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        feature.Jobs.RecurringCommand<MyJobCommand>(taskName, schedule, new MyRequest { Id = 1 });
+        try
+        {
+            Assert.That(() => feature.Jobs.RecurringCommand<MyJobCommand>(taskName, invalid, new MyRequest { Id = 2 }), Throws.Exception);
+            var task = feature.Jobs.GetScheduledTask(taskName)!;
+            Assert.That(task.Interval, Is.EqualTo(TimeSpan.FromHours(1)));
+            Assert.That(task.RequestBody, Does.Contain("1"));
+        }
+        finally
+        {
+            feature.Jobs.DeleteRecurringTask(taskName);
+        }
     }
 
     [Test]
@@ -1120,10 +1217,12 @@ public class BackgroundJobsTests
         Assert.That(await ExecUtils.WaitUntilTrueAsync(() => job.Progress >= 1), "job.Progress != 1");
         Assert.That(job.Logs, Is.EqualTo("My API Started...\nMy API Finished"));
         
-        task = await db.SingleAsync<ScheduledTask>(x => x.Name == taskName);
+        // The run is recorded after its job is queued, which can be after the job has finished
+        Assert.That(await ExecUtils.WaitUntilTrueAsync(() =>
+            (task = db.Single<ScheduledTask>(x => x.Name == taskName)).LastJobId >= job.Id), "LastJobId was not recorded");
         Assert.That(task.LastRun, Is.GreaterThan(startedAt));
-        Assert.That(task.LastJobId, Is.EqualTo(job.Id));
         Assert.That(job.RefId, Does.StartWith($"scheduled:{task.Id}:"));
+        feature.Jobs.DeleteRecurringTask(taskName); // runs every second
     }
 
     [Test]
@@ -1408,7 +1507,7 @@ public class BackgroundJobsTests
     }
 
     [Test]
-    public void Job_Batches_Track_Progress_And_Complete()
+    public async Task Job_Batches_Track_Progress_And_Complete()
     {
         ResetState();
         var batchId = "import-" + Guid.NewGuid().ToString("N");
@@ -1420,10 +1519,10 @@ public class BackgroundJobsTests
         Assert.That(batch.Description, Is.EqualTo("Import"));
         Assert.That(batch.Progress, Is.EqualTo(0));
 
-        for (var i = 0; i < 3; i++)
-        {
-            feature.Jobs.EnqueueCommand<MyJobCommand>(new MyRequest { Id = i }, new() { BatchId = batchId });
-        }
+        // Delayed so they're still queued when that's asserted
+        var runAfter = DateTime.UtcNow.AddHours(1);
+        var jobRefs = Enumerable.Range(0, 3).Select(i => feature.Jobs.EnqueueCommand<MyJobCommand>(
+            new MyRequest { Id = i }, new() { BatchId = batchId, RunAfter = runAfter })).ToList();
 
         batch = feature.Jobs.GetJobBatch(batchId)!;
         Assert.That(batch.Queued, Is.EqualTo(3));
@@ -1432,6 +1531,17 @@ public class BackgroundJobsTests
 
         using var db = feature.Jobs.OpenDb();
         Assert.That(db.Count<JobSummary>(x => x.BatchId == batchId), Is.EqualTo(3));
+
+        db.ExecuteSql("UPDATE BackgroundJob SET RunAfter = NULL WHERE BatchId = @batchId", new { batchId });
+        foreach (var jobRef in jobRefs)
+        {
+            var result = await feature.Jobs.WaitForJobAsync(jobRef, TimeSpan.FromSeconds(20));
+            Assert.That(result.Summary.State, Is.EqualTo(BackgroundJobState.Completed));
+        }
+        Assert.That(ExecUtils.WaitUntilTrue(() => (batch = feature.Jobs.GetJobBatch(batchId)!).CompletedDate != null), "CompletedDate == null");
+        Assert.That(batch.Completed, Is.EqualTo(3));
+        Assert.That(batch.Queued, Is.EqualTo(0));
+        Assert.That(batch.Progress, Is.EqualTo(1));
     }
 
     [Test]

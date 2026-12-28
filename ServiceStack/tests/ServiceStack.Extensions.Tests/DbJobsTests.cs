@@ -1340,6 +1340,97 @@ public class DbJobsTests
     // Scheduled Tasks
 
     [Test]
+    public void Recurring_Tasks_are_not_scheduled_until_they_are_saved()
+    {
+        var prefix = "saved-" + Guid.NewGuid().ToString("N");
+        var schedule = Schedule.Interval(TimeSpan.FromHours(1));
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        var unsaved = 0;
+        using var started = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+        // What the scheduler sees if it runs while tasks are being registered. Jobs run for a task without its Id
+        // can run twice, or not at all if there are others.
+        var observer = Task.Run(() => {
+            while (!cts.IsCancellationRequested)
+            {
+                if (Jobs.ScheduledTasks.Any(x => x.Id == 0))
+                    Interlocked.Increment(ref unsaved);
+                started.Set();
+            }
+        });
+        var names = Enumerable.Range(0, 20).Select(i => $"{prefix}-{i}").ToList();
+        try
+        {
+            started.Wait();
+            foreach (var name in names)
+                Jobs.RecurringCommand<DbJobCommand>(name, schedule, new DbRequest { Id = 1 });
+        }
+        finally
+        {
+            cts.Cancel();
+            observer.Wait();
+            names.ForEach(Jobs.DeleteRecurringTask);
+        }
+        Assert.That(unsaved, Is.EqualTo(0));
+    }
+
+    [TestCase(1, true)]     // due just before the last occurrence, e.g. first runs and run now, isn't a missed run
+    [TestCase(3600, false)] // the previous occurrence
+    public void Misfire_policy_only_skips_missed_occurrences(int secsBefore, bool runs)
+    {
+        var taskName = "misfire-" + Guid.NewGuid().ToString("N");
+        var schedule = Schedule.Cron("0 * * * *");
+        schedule.MisfirePolicy = ScheduleMisfirePolicy.Skip;
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        Jobs.RecurringCommand<DbJobCommand>(taskName, schedule, new DbRequest { Id = 1 });
+        try
+        {
+            var now = DateTime.UtcNow;
+            var hour = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc);
+            var due = hour.AddSeconds(-secsBefore);
+            using var db = Jobs.OpenDb();
+            db.UpdateOnly(() => new ScheduledTask { NextRun = due }, where: x => x.Name == taskName);
+            Jobs.AssertScheduler().ReloadScheduledTasks();
+            Jobs.TickAsync().Wait();
+
+            ScheduledTask task = null!;
+            Assert.That(ExecUtils.WaitUntilTrue(() =>
+                (task = db.Single<ScheduledTask>(x => x.Name == taskName)).NextRun > now), "NextRun was not updated");
+            Assert.That(task.NextRun, Is.EqualTo(hour.AddHours(1)));
+            Assert.That(task.RunCount, Is.EqualTo(runs ? 1 : 0));
+        }
+        finally
+        {
+            Jobs.DeleteRecurringTask(taskName);
+        }
+    }
+
+    [Test]
+    public void An_invalid_schedule_does_not_change_scheduled_tasks()
+    {
+        var taskName = "invalid-" + Guid.NewGuid().ToString("N");
+        var invalid = Schedule.Interval(TimeSpan.FromHours(2));
+        invalid.TimeZoneId = "Not/A_TimeZone";
+        Assert.That(() => Jobs.RecurringCommand<DbJobCommand>(taskName, invalid, new DbRequest { Id = 1 }), Throws.Exception);
+        Assert.That(Jobs.GetScheduledTask(taskName), Is.Null);
+
+        var schedule = Schedule.Interval(TimeSpan.FromHours(1));
+        schedule.StartDate = DateTime.UtcNow.AddHours(1);
+        Jobs.RecurringCommand<DbJobCommand>(taskName, schedule, new DbRequest { Id = 1 });
+        try
+        {
+            Assert.That(() => Jobs.RecurringCommand<DbJobCommand>(taskName, invalid, new DbRequest { Id = 2 }), Throws.Exception);
+            var task = Jobs.GetScheduledTask(taskName)!;
+            Assert.That(task.Interval, Is.EqualTo(TimeSpan.FromHours(1)));
+            Assert.That(task.RequestBody, Does.Contain("1"));
+        }
+        finally
+        {
+            Jobs.DeleteRecurringTask(taskName);
+        }
+    }
+
+    [Test]
     public void Recurring_Tasks_persist_their_schedule_and_can_be_controlled()
     {
         ResetState();

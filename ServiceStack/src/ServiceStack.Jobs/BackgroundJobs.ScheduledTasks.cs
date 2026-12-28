@@ -16,6 +16,9 @@ public partial class BackgroundJobs
 
     private DateTime lastScheduledTasksLoad = DateTime.MinValue;
 
+    // Stops reloading tasks from replacing or removing those that are being registered or deleted
+    private readonly object scheduledTasksLock = new();
+
     /// <summary>
     /// On Startup load all scheduled tasks into memory
     /// </summary>
@@ -26,6 +29,12 @@ public partial class BackgroundJobs
     /// in the database) are picked up without needing to restart this node.
     /// </summary>
     public void ReloadScheduledTasks()
+    {
+        lock (scheduledTasksLock)
+            ReloadScheduledTasksInternal();
+    }
+
+    private void ReloadScheduledTasksInternal()
     {
         lastScheduledTasksLoad = DateTime.UtcNow;
         using var db = feature.OpenDb();
@@ -84,9 +93,18 @@ public partial class BackgroundJobs
         }
     }
 
+    /// <summary>
+    /// Save the task before adding it to namedScheduledTasks, otherwise the scheduler could run it without its Id
+    /// </summary>
     private void CreateOrUpdate(ScheduledTask task)
     {
         ValidateSchedule(task);
+        lock (scheduledTasksLock)
+            SaveScheduledTask(task);
+    }
+
+    private void SaveScheduledTask(ScheduledTask task)
+    {
         var now = DateTime.UtcNow;
         task.Enabled = true;
         task.NextRun = task.GetFirstRun(now);
@@ -133,6 +151,9 @@ public partial class BackgroundJobs
                     task.RunCount = current.RunCount;
                     task.LastRun = current.LastRun;
                     task.LastJobId = current.LastJobId;
+                    task.LastRunState = current.LastRunState;
+                    task.LastRunDurationMs = current.LastRunDurationMs;
+                    task.CreatedDate = current.CreatedDate;
                 }
             }
         }
@@ -142,7 +163,7 @@ public partial class BackgroundJobs
     public void RecurringCommand(string taskName, Schedule schedule, string commandName, object arg,
         BackgroundJobOptions? options = null)
     {
-        var task = namedScheduledTasks.GetOrAdd(taskName, _ => new ScheduledTask { Name = taskName });
+        var task = new ScheduledTask { Name = taskName };
         var (interval, cronExpression) = schedule;
         task.Interval = interval;
         task.CronExpression = cronExpression;
@@ -165,7 +186,7 @@ public partial class BackgroundJobs
     public void RecurringApi(string taskName, Schedule schedule, object requestDto,
         BackgroundJobOptions? options = null)
     {
-        var task = namedScheduledTasks.GetOrAdd(taskName, _ => new ScheduledTask { Name = taskName });
+        var task = new ScheduledTask { Name = taskName };
         var (interval, cronExpression) = schedule;
         task.Interval = interval;
         task.CronExpression = cronExpression;
@@ -189,11 +210,14 @@ public partial class BackgroundJobs
 
     public void DeleteRecurringTask(string taskName)
     {
-        namedScheduledTasks.Remove(taskName, out _);
-        using var db = OpenDb();
-        lock (db.GetWriteLock())
+        lock (scheduledTasksLock)
         {
-            db.Delete<ScheduledTask>(x => x.Name == taskName);
+            namedScheduledTasks.Remove(taskName, out _);
+            using var db = OpenDb();
+            lock (db.GetWriteLock())
+            {
+                db.Delete<ScheduledTask>(x => x.Name == taskName);
+            }
         }
     }
 
@@ -286,6 +310,10 @@ public partial class BackgroundJobs
 
         // Skip only when at least one complete additional occurrence was missed. This avoids
         // treating normal polling latency as a misfire.
+        // First runs and run now are due when they're requested instead of on the cron schedule. If the next
+        // occurrence is reached before they're run it isn't a missed one, so don't skip both.
+        if (nextAfterOccurrence != null && task.CronExpression != null && !IsCronOccurrence(task, occurrence))
+            nextAfterOccurrence = GetNextRun(task, nextAfterOccurrence.Value);
         if (task.MisfirePolicy == ScheduleMisfirePolicy.Skip && nextAfterOccurrence <= now)
         {
             AdvanceScheduledTask(task, occurrence, nextRun, null, executed: false);
@@ -376,6 +404,9 @@ public partial class BackgroundJobs
         var cron = cronExpressions.GetOrAdd(task.CronExpression, CronExpression.Parse);
         return cron.GetNextOccurrence(fromUtc, GetTimeZone(task.TimeZoneId))?.ToScheduleTime();
     }
+
+    private bool IsCronOccurrence(ScheduledTask task, DateTime occurrence) =>
+        GetNextRun(task, occurrence.AddSeconds(-1)) == occurrence;
 
     private static readonly ConcurrentDictionary<string, TimeZoneInfo> timeZones = new();
 
