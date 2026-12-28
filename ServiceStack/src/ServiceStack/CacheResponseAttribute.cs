@@ -145,6 +145,7 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
     // Clients can choose their Session Id, so it needs a different prefix to not match the key of a user.
     // An API Key can identify a different user to the one that's signed in, and doesn't always authenticate the request.
     // Services can use either identity, so the key needs to include each one.
+    // Ids are encoded so they can't contain the + separator, e.g. to match the key of a different session and user.
     static async Task<string> GetUserCacheKeyAsync(IRequest req)
     {
         var session = await req.GetSessionAsync().ConfigAwait();
@@ -157,22 +158,24 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
         string key = null;
         if (!string.IsNullOrEmpty(userId))
         {
-            key = "user:" + userId;
+            key = "user:" + Encode(userId);
             // e.g. an Admin API Key replaces the session of the signed in user
             if (session?.IsAuthenticated == true && sessionUserId != userId)
-                key += "+session-user:" + sessionUserId;
+                key += "+session-user:" + Encode(sessionUserId);
         }
         else
         {
             var sessionId = req.GetSessionId();
             if (!string.IsNullOrEmpty(sessionId))
-                key = "session:" + sessionId;
+                key = "session:" + Encode(sessionId);
         }
 
         if (!string.IsNullOrEmpty(apiKeyUserId) && apiKeyUserId != userId)
-            key = (key != null ? key + "+" : "") + "apikey-user:" + apiKeyUserId;
+            key = (key != null ? key + "+" : "") + "apikey-user:" + Encode(apiKeyUserId);
 
         return key;
+
+        static string Encode(string id) => Uri.EscapeDataString(id ?? "");
     }
 
     // Chunked requests don't have a Content-Length

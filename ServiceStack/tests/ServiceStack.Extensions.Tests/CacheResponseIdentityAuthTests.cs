@@ -245,6 +245,22 @@ public class CacheResponseIdentityAuthTests
     }
 
     [Test]
+    public async Task Cannot_use_Session_Id_header_to_access_cached_response_of_an_ApiKey_user()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var sessionId = Guid.NewGuid().ToString("N");
+        using var key = CreateClient(ManagerKey, sessionId);
+        using var anon = CreateClient(sessionId: $"{sessionId}+apikey-user:{UserIds[Manager]}");
+
+        var first = await GetAsync(key, id);
+        Assert.That(first.UserId, Is.EqualTo(UserIds[Manager]));
+        Assert.That((await GetAsync(key, id)).Count, Is.EqualTo(first.Count));
+        var response = await GetAsync(anon, id);
+        Assert.That(response.UserId, Is.Null);
+        Assert.That(response.Count, Is.Not.EqualTo(first.Count));
+    }
+
+    [Test]
     public async Task Cannot_use_Session_Id_header_to_access_cached_response_of_a_user()
     {
         var id = Guid.NewGuid().ToString("N");
