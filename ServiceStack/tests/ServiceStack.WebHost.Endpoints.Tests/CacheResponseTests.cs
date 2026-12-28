@@ -237,6 +237,11 @@ public class CacheResponseTests
         {
             PreRequestFilters.Add((req, res) =>
             {
+                // An API Key that identifies its user without authenticating the request
+                var apiKeyUser = req.GetHeader("X-apikey-user");
+                if (apiKeyUser != null)
+                    req.SetItem(Keywords.ApiKey, new ApiKey { UserAuthId = apiKeyUser });
+
                 var userHeader = req.GetHeader("X-user");
                 if (userHeader != null)
                 {
@@ -506,6 +511,39 @@ public class CacheResponseTests
         // Not cached without a user or session
         Assert.That(await CountAfter(null, null), Is.EqualTo(count + 4));
         Assert.That(await CountAfter(null, null), Is.EqualTo(count + 5));
+    }
+
+    [Test]
+    public async Task Does_vary_cache_by_authenticated_user_and_ApiKey_user()
+    {
+        using var client = new HttpClient(new HttpClientHandler { UseCookies = false });
+        async Task<int> CountAfter(string user, string apiKeyUser)
+        {
+            var request = new ServerCacheUser { Id = 5, Value = "foo" };
+            var req = new HttpRequestMessage(HttpMethod.Get, Config.ListeningOn.CombineWith(request.ToGetUrl()));
+            req.Headers.Add(HttpHeaders.Accept, MimeTypes.Json);
+            if (user != null)
+                req.Headers.Add("X-user", user);
+            if (apiKeyUser != null)
+                req.Headers.Add("X-apikey-user", apiKeyUser);
+            var res = await client.SendAsync(req);
+            res.EnsureSuccessStatusCode();
+            return ServerCacheUser.Count;
+        }
+
+        var count = ServerCacheUser.Count;
+        Assert.That(await CountAfter("userA", null), Is.EqualTo(count + 1));
+        Assert.That(await CountAfter("userB", null), Is.EqualTo(count + 2));
+        // Doesn't use the cache of either user
+        Assert.That(await CountAfter("userA", "userB"), Is.EqualTo(count + 3));
+        Assert.That(await CountAfter("userA", "userB"), Is.EqualTo(count + 3));
+        Assert.That(await CountAfter("userB", "userA"), Is.EqualTo(count + 4));
+        // The API Key didn't authenticate its user
+        Assert.That(await CountAfter(null, "userB"), Is.EqualTo(count + 5));
+        Assert.That(await CountAfter(null, "userB"), Is.EqualTo(count + 5));
+        // Same user
+        Assert.That(await CountAfter("userA", "userA"), Is.EqualTo(count + 5));
+        Assert.That(await CountAfter("userA", null), Is.EqualTo(count + 5));
     }
 
     [Test]

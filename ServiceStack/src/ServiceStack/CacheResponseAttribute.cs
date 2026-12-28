@@ -143,16 +143,36 @@ public class CacheResponseAttribute : RequestFilterAsyncAttribute
 
     // Identity Auth doesn't use ServiceStack Session Ids, so they can't be relied on to identify the user.
     // Clients can choose their Session Id, so it needs a different prefix to not match the key of a user.
+    // An API Key can identify a different user to the one that's signed in, and doesn't always authenticate the request.
+    // Services can use either identity, so the key needs to include each one.
     static async Task<string> GetUserCacheKeyAsync(IRequest req)
     {
-        await req.GetSessionAsync().ConfigAwait(); // load async, GetUserId() uses the loaded session
-        var userId = req.GetUserId();
+        var session = await req.GetSessionAsync().ConfigAwait();
+        var principal = req.GetClaimsPrincipal();
+        var principalId = principal.IsAuthenticated() ? principal.GetUserId() : null;
+        var sessionUserId = session?.IsAuthenticated == true ? session.UserAuthId : null;
+        var apiKeyUserId = req.GetApiKey()?.UserAuthId;
+
+        var userId = !string.IsNullOrEmpty(principalId) ? principalId : sessionUserId;
+        string key = null;
         if (!string.IsNullOrEmpty(userId))
-            return "user:" + userId;
-        var sessionId = req.GetSessionId();
-        return !string.IsNullOrEmpty(sessionId)
-            ? "session:" + sessionId
-            : null;
+        {
+            key = "user:" + userId;
+            // e.g. an Admin API Key replaces the session of the signed in user
+            if (session?.IsAuthenticated == true && sessionUserId != userId)
+                key += "+session-user:" + sessionUserId;
+        }
+        else
+        {
+            var sessionId = req.GetSessionId();
+            if (!string.IsNullOrEmpty(sessionId))
+                key = "session:" + sessionId;
+        }
+
+        if (!string.IsNullOrEmpty(apiKeyUserId) && apiKeyUserId != userId)
+            key = (key != null ? key + "+" : "") + "apikey-user:" + apiKeyUserId;
+
+        return key;
     }
 
     // Chunked requests don't have a Content-Length

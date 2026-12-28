@@ -205,6 +205,46 @@ public class CacheResponseIdentityAuthTests
     }
 
     [Test]
+    public async Task Does_not_share_cached_response_with_the_user_of_an_ApiKey_sent_by_another_user()
+    {
+        using var manager = await SignInAsync(Manager);
+        using var employee = await SignInAsync(Employee);
+        using var employeeWithKey = await SignInAsync(Employee);
+        employeeWithKey.DefaultRequestHeaders.Add(HttpHeaders.XApiKey, ManagerKey);
+
+        // Can't read the cached response of the API Key's user
+        var id = Guid.NewGuid().ToString("N");
+        var first = await GetAsync(manager, id);
+        Assert.That(first.UserName, Is.EqualTo(Manager));
+        var mixed = await GetAsync(employeeWithKey, id);
+        Assert.That(mixed.UserName, Is.EqualTo(Employee));
+        Assert.That(mixed.UserId, Is.EqualTo(UserIds[Manager]));
+        Assert.That((await GetAsync(employeeWithKey, id)).Count, Is.EqualTo(mixed.Count));
+
+        // Can't populate the cached response of either user
+        id = Guid.NewGuid().ToString("N");
+        await GetAsync(employeeWithKey, id);
+        Assert.That((await GetAsync(manager, id)).UserName, Is.EqualTo(Manager));
+        Assert.That((await GetAsync(employee, id)).UserId, Is.EqualTo(UserIds[Employee]));
+    }
+
+    [Test]
+    public async Task Does_not_share_cached_response_of_a_signed_in_user_with_their_ApiKey()
+    {
+        // The API Key identifies its user, but doesn't sign them in without AddApiKeyAuth()
+        using var manager = await SignInAsync(Manager);
+        using var key = CreateClient(ManagerKey);
+
+        var id = Guid.NewGuid().ToString("N");
+        await GetAsync(manager, id);
+        Assert.That((await GetAsync(key, id)).UserName, Is.Not.EqualTo(Manager));
+
+        id = Guid.NewGuid().ToString("N");
+        await GetAsync(key, id);
+        Assert.That((await GetAsync(manager, id)).UserName, Is.EqualTo(Manager));
+    }
+
+    [Test]
     public async Task Cannot_use_Session_Id_header_to_access_cached_response_of_a_user()
     {
         var id = Guid.NewGuid().ToString("N");
