@@ -1815,15 +1815,9 @@ public abstract partial class ServiceStackHost
     public virtual IHttpResult LocalRedirect(IServiceBase service, string redirect, string message)
     {
         redirect = redirect?.Trim();
-        if (!string.IsNullOrEmpty(redirect))
-        {
-            if (!redirect.StartsWith("//") && redirect.IndexOf("://", StringComparison.Ordinal) < 0)
-                return service.Redirect(redirect, message);
-
-            if (redirect.StartsWith(service.Request.GetBaseUrl()))
-                return service.Redirect(redirect, message);
-        }
-        return service.Redirect(service.Request.GetBaseUrl(), message);
+        return service.Redirect(service.Request.IsLocalRedirect(redirect)
+            ? redirect
+            : service.Request.GetBaseUrl(), message);
     }
 
     public virtual IHttpResult AuthenticationRequired(IServiceBase service)

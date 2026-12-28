@@ -776,6 +776,47 @@ public static class HttpRequestExtensions
         return redirectUrl;
     }
 
+    /// <summary>
+    /// Whether browsers would stay on this App when redirected to this URL, i.e. it's a relative URL or starts with the App's Base URL
+    /// </summary>
+    public static bool IsLocalRedirect(this IRequest req, string url)
+    {
+        url = url?.Trim();
+        if (string.IsNullOrEmpty(url))
+            return false;
+
+        // Browsers ignore some control characters, e.g. /\t/example.org is the same as //example.org
+        foreach (var c in url)
+        {
+            if (char.IsControl(c))
+                return false;
+        }
+
+        // Browsers treat \ as / before the query string, e.g. /\example.org is the same as //example.org
+        var queryPos = url.IndexOfAny(['?', '#']);
+        var path = queryPos >= 0 ? url.Substring(0, queryPos) : url;
+        if (path.IndexOf('\\') >= 0)
+            return false;
+
+        var isAbsolute = url.IndexOf("://", StringComparison.Ordinal) >= 0;
+        if (isAbsolute)
+        {
+            // Needs to match the entire host and port, e.g. not http://localhost.example.org or http://localhost@example.org
+            var baseUrl = req.GetBaseUrl()?.TrimEnd('/');
+            return !string.IsNullOrEmpty(baseUrl)
+                && url.StartsWith(baseUrl, StringComparison.Ordinal)
+                && (url.Length == baseUrl.Length || url[baseUrl.Length] is '/' or '?' or '#');
+        }
+
+        if (path.TrimStart('~').StartsWith("//", StringComparison.Ordinal))
+            return false;
+
+        // Browsers don't need // after a scheme, e.g. https:example.org
+        var colonPos = path.IndexOf(':');
+        var slashPos = path.IndexOf('/');
+        return colonPos < 0 || (slashPos >= 0 && slashPos < colonPos);
+    }
+
     public static string InferBaseUrl(this string absoluteUri, string fromPathInfo = null)
     {
         if (string.IsNullOrEmpty(fromPathInfo))

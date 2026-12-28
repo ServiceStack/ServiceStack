@@ -44,17 +44,8 @@ public class AuthFeature : IPlugin, IPostInitPlugin, Model.IHasStringId, IConfig
     public static void AllowAllRedirects(IRequest req, string redirect) {}
     public static void NoExternalRedirects(IRequest req, string redirect)
     {
-        redirect = redirect?.Trim();
-        if (string.IsNullOrEmpty(redirect))
-            return;
-
-        if (redirect.StartsWith("//") || redirect.Contains("://"))
-        {
-            if (redirect.StartsWith(req.GetBaseUrl()))
-                return;
-                
+        if (!string.IsNullOrWhiteSpace(redirect) && !req.IsLocalRedirect(redirect))
             throw new ArgumentException(ErrorMessages.NoExternalRedirects, Keywords.Continue);
-        }
     }
 
     public Func<IAuthSession> SessionFactory { get; set; }
