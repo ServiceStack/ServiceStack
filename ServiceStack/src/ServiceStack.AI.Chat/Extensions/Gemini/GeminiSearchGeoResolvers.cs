@@ -28,6 +28,7 @@ public abstract class GeminiSearchGeoResolverBase(IHttpClientFactory httpClientF
         using var http = httpClientFactory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, GetRequestUrl(normalized));
         request.Headers.UserAgent.ParseAdd("ServiceStack.AI.Chat/1.0");
+        ConfigureRequest(request);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
             .ConfigAwait();
         response.EnsureSuccessStatusCode();
@@ -40,6 +41,10 @@ public abstract class GeminiSearchGeoResolverBase(IHttpClientFactory httpClientF
     }
 
     protected abstract string GetRequestUrl(string ipAddress);
+
+    /// <summary>Override to add what a provider needs besides the URL, e.g. an API Key header.</summary>
+    protected virtual void ConfigureRequest(HttpRequestMessage request) {}
+
     protected abstract GeminiSearchGeo? ParseResponse(JsonObject json);
 
     protected static long? ParseAsn(string? value)
