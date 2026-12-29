@@ -407,6 +407,7 @@ export default {
         ctx.setTheme(selectedTheme)
     },
 
+    loadSignedOut: true, // the Sign In page is themed
     async load(ctx) {
         const api = await ctx.getJson("/themes")
         if (api.response) {

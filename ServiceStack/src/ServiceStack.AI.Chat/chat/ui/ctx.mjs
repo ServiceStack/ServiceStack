@@ -253,7 +253,9 @@ export class AppContext {
     }
     async load() {
         if (!this.installedModules) return
-        const loadModules = this.installedModules.filter(x => x.module.default && x.module.default.load)
+        // Extension APIs require sign-in, after which load() is called again
+        const loadModules = this.installedModules.filter(x => x.module.default && x.module.default.load
+            && (this.ai.hasAccess || x.module.default.loadSignedOut))
         console.log('Loading modules: ', loadModules.map(x => x.extension.id))
         await Promise.all(loadModules.map(async result => {
             try {
