@@ -444,7 +444,7 @@ public static class DevFeatureExtensions
             throw new InvalidOperationException($"{nameof(UseDevFeature)}() needs to be called before UseServiceStack()");
 
         if (app.Environment.IsDevelopment())
-            DevFeature.QuietLogsForApiTask(app);
+            AppCheck.QuietLogs(app);
 
         var plugins = ServiceStackHost.InitOptions.Plugins;
         var feature = plugins.OfType<DevFeature>().FirstOrDefault();

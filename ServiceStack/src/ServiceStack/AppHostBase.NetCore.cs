@@ -832,6 +832,9 @@ public static class NetCoreAppHostExtensions
 #endif
     )
     {
+#if NET8_0_OR_GREATER
+        AppCheck.QuietLogs(app);
+#endif
         // Manually simulating Modular Startup when using .NET 6+ top-level statements app builder
         if (TopLevelAppModularStartup.Instance != null)
         {

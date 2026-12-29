@@ -1,9 +1,11 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -183,5 +185,42 @@ public class AppCheckTests
         Assert.That(Of(result, "broken", DevAttention.Error).Single(), Is.EqualTo("Check failed: no connection"));
         Assert.That(Of(result, "custom", DevAttention.Warning).Single(), Is.EqualTo("look at this"));
         Assert.That(AppCheck.ToText(result), Does.Contain("WARN  custom: look at this\n      do that\n"));
+    }
+}
+
+/// <summary>
+/// Tasks that print a result don't log how the App started
+/// </summary>
+public class AppCheckQuietLogsTests
+{
+    [TestCase("--AppTasks=check", true)]
+    [TestCase("--AppTasks=check:check.json", true)]
+    [TestCase("--AppTasks=dtos;check", true)]
+    [TestCase("--AppTasks=api:Hello?Name=a", true)]
+    [TestCase("--AppTasks=migrate", false)]
+    [TestCase("--AppTasks=migrate;check", false)]
+    [TestCase("--urls=http://localhost:5000", false)]
+    public void Only_quiets_logs_of_tasks_that_print_a_result(string arg, bool expected)
+    {
+        Assert.That(AppCheck.UseQuietLogs([arg]), Is.EqualTo(expected));
+        Assert.That(AppCheck.UseQuietLogs([arg, "--Logging:LogLevel:Default=Debug"]), Is.False);
+    }
+
+    [Test]
+    public void Quiet_logs_only_raises_levels_below_Warning()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["Logging:LogLevel:Default"] = "Debug",
+            ["Logging:LogLevel:MyApp"] = "Information",
+            ["Logging:LogLevel:Microsoft.AspNetCore"] = "Error",
+            ["Logging:Console:LogLevel:Default"] = "Trace",
+        }).Build();
+
+        var levels = AppCheck.GetQuietLogLevels(config);
+
+        Assert.That(levels["Logging:LogLevel:Default"], Is.EqualTo("Warning"));
+        Assert.That(levels["Logging:LogLevel:MyApp"], Is.EqualTo("Warning"));
+        Assert.That(levels["Logging:Console:LogLevel:Default"], Is.EqualTo("Warning"));
+        Assert.That(levels.ContainsKey("Logging:LogLevel:Microsoft.AspNetCore"), Is.False);
     }
 }

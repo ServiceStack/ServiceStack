@@ -6,6 +6,9 @@ using System.IO;
 using System.Linq;
 #if NET8_0_OR_GREATER
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 #endif
 
 namespace ServiceStack;
@@ -224,6 +227,38 @@ public static class AppCheck
         if (AppTasks.IsRunAsAppTask(DevFeature.ApiTaskName)) // replaced by DevFeature when it's enabled
             AppTasks.RegisterAfterInit(DevFeature.ApiTaskName, _ => throw new InfoException(
                 "It's only available in Development, with app.UseDevFeature() before UseServiceStack()"));
+    }
+
+    /// <summary>
+    /// Only log warnings and errors when all the App is run for is one of these tasks, otherwise their result is hard
+    /// to find in the logs from starting the App. Use e.g. --Logging:LogLevel:Default=Debug to see them.
+    /// </summary>
+    internal static void QuietLogs(IApplicationBuilder app)
+    {
+        if (app is WebApplication webApp && UseQuietLogs(Environment.GetCommandLineArgs()))
+            ((IConfigurationBuilder)webApp.Configuration).AddInMemoryCollection(GetQuietLogLevels(webApp.Configuration)); // also reloads the log levels
+    }
+
+    public static bool UseQuietLogs(string[] args)
+    {
+        if (args.Any(x => x.TrimStart('-', '/').StartsWith("Logging:", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        // Other tasks need their logs, e.g. the SQL that migrate runs
+        var tasks = AppTasks.GetAppTaskCommands(args)?.Split(';').Select(x => x.LeftPart(':')).ToList();
+        return tasks != null && (tasks.Contains(DevFeature.ApiTaskName) || tasks.All(x => x is TaskName or DtosTaskName));
+    }
+
+    public static Dictionary<string, string?> GetQuietLogLevels(IConfiguration configuration)
+    {
+        var levels = configuration.AsEnumerable()
+            .Where(x => x.Value != null && x.Key.StartsWith("Logging:", StringComparison.OrdinalIgnoreCase)
+                && x.Key.Contains("LogLevel:", StringComparison.OrdinalIgnoreCase)
+                && Enum.TryParse<LogLevel>(x.Value, ignoreCase: true, out var level) && level < LogLevel.Warning)
+            .ToDictionary(x => x.Key, string? (_) => nameof(LogLevel.Warning), StringComparer.OrdinalIgnoreCase);
+        levels["Logging:LogLevel:Default"] = nameof(LogLevel.Warning);
+        // Warns about not having a request, which these tasks don't
+        levels["Logging:LogLevel:" + typeof(NetCore.NetCoreContainerAdapter).FullName] = nameof(LogLevel.Error);
+        return levels;
     }
 
     private static void RunCheckTask(string[] args)

@@ -52,22 +52,6 @@ public partial class DevFeature
             throw new InfoException($"{result.Request} returned {result.Status}");
     }
 
-    /// <summary>
-    /// Only log warnings and errors, otherwise the API's response is hard to find in the logs from starting the App
-    /// </summary>
-    internal static void QuietLogsForApiTask(WebApplication app)
-    {
-        if (!AppTasks.IsRunAsAppTask(ApiTaskName))
-            return;
-        var levels = app.Configuration.AsEnumerable()
-            .Where(x => x.Value != null && x.Key.StartsWith("Logging:", StringComparison.OrdinalIgnoreCase)
-                && x.Key.Contains("LogLevel:", StringComparison.OrdinalIgnoreCase)
-                && Enum.TryParse<LogLevel>(x.Value, ignoreCase: true, out var level) && level < LogLevel.Warning)
-            .ToDictionary(x => x.Key, string? (_) => nameof(LogLevel.Warning));
-        levels["Logging:LogLevel:Default"] = nameof(LogLevel.Warning);
-        ((IConfigurationBuilder)app.Configuration).AddInMemoryCollection(levels); // also reloads the log levels
-    }
-
     internal static string? GetApiTaskUser(string[] args)
     {
         for (var i = 0; i < args.Length; i++)
