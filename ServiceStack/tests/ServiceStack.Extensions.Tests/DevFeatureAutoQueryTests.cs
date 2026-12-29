@@ -37,6 +37,48 @@ public class QueryDevRooms : QueryDb<DevRoom>
     public string? Known { get; set; }
 }
 
+public class DevRoomBooking
+{
+    [AutoIncrement]
+    public int Id { get; set; }
+    [References(typeof(DevRoom))]
+    public int DevRoomId { get; set; }
+    [DataMember(Name = "guest")]
+    public string GuestName { get; set; } = "";
+}
+
+[NamedConnection("reports")]
+public class DevReport
+{
+    public int Id { get; set; }
+}
+
+public class QueryDevReports : QueryDb<DevReport>
+{
+    public int[]? Ids { get; set; }
+    public string? Titel { get; set; }
+}
+
+public interface IHasDevTenant
+{
+    string? Tenant { get; }
+}
+
+// Every property is a filter is used by something else, or can't be sent
+[AutoPopulate(nameof(Populated), Value = "x")]
+public class QueryDevRoomBookings : QueryDb<DevRoomBooking>, IJoin<DevRoomBooking, DevRoom>, IHasDevTenant
+{
+    public string? Tenant { get; set; }
+    public int[]? Ids { get; set; }
+    public string? Guest { get; set; }
+    public string? GuestNameContains { get; set; }
+    public decimal? DevRoomCost { get; set; }
+    public string? DevRoomNameStartsWith { get; set; }
+    public string? Populated { get; set; }
+    [IgnoreDataMember]
+    public string? Internal { get; set; }
+}
+
 public class QueryDevRoomsCustom : QueryDb<DevRoom>
 {
     public string? Search { get; set; }
@@ -76,6 +118,8 @@ public class DevFeatureAutoQueryTests
     {
         dbPath = Path.Combine(Path.GetTempPath(), $"devautoquery-{Guid.NewGuid():N}.sqlite");
         var dbFactory = new OrmLiteConnectionFactory(dbPath, SqliteDialect.Provider);
+        // Can't be connected to, which checking filters doesn't need
+        dbFactory.RegisterConnection("reports", "Data Source=/missing/reports.db;Mode=ReadOnly", SqliteDialect.Provider);
         using (var db = dbFactory.OpenDbConnection())
         {
             db.DropAndCreateTable<DevRoom>();
@@ -92,7 +136,11 @@ public class DevFeatureAutoQueryTests
         ServiceStackHost.InitOptions.ScriptContext.ScriptMethods.AddRange([new DbScriptsAsync(), new MyValidators()]);
         builder.Services.AddLogging(o => o.ClearProviders());
         builder.Services.AddSingleton<IDbConnectionFactory>(dbFactory);
-        autoQuery = new AutoQueryFeature { EnableUntypedQueries = untyped };
+        autoQuery = new AutoQueryFeature {
+            EnableUntypedQueries = untyped,
+            // Other fixtures change the attributes of their APIs before they're first used
+            FilterAutoQueryRequestTypes = types => types.Where(x => x.Name.StartsWith("QueryDev")).ToList(),
+        };
         autoQuery.IgnoreProperties.Add("Known");
         autoQuery.RegisterQueryFilter<QueryDevRoomsFiltered, DevRoom>((q, dto, _) => {
             if (dto.Search != null) q.Where(x => x.Name.Contains(dto.Search));
@@ -164,6 +212,37 @@ public class DevFeatureAutoQueryTests
         await StartAsync(untyped: false);
         Assert.That(await CountAsync("/api/QueryDevRooms?name=suite"), Is.EqualTo(2));
         Assert.That((await WarningsAsync()).Single(), Does.Contain("'name'").And.Contain("EnableUntypedQueries"));
+    }
+
+    [Test]
+    public async Task Check_reports_properties_that_never_filter()
+    {
+        await StartAsync();
+        var result = AppCheck.Run(HostContext.AssertAppHost());
+        var warnings = result.Attention.Where(x => x.Source == "autoquery").ToList();
+
+        Assert.That(result.Checked, Does.Contain("autoquery"));
+        Assert.That(warnings.Select(x => x.Severity).Distinct(), Is.EqualTo(new[] { DevAttention.Warning }));
+        // Unlike /_dev/status, includes properties that a request hasn't used
+        Assert.That(warnings.Select(x => x.Message.LeftPart(' ')), Is.EqualTo(new[] {
+            "QueryDevReports.Titel", "QueryDevRooms.MinCots", "QueryDevRooms.NotNullable",
+        }));
+        Assert.That(warnings.First(x => x.Message.StartsWith("QueryDevRooms.")).Message, Is.EqualTo(
+            "QueryDevRooms.MinCots doesn't filter its results, there's no matching field in DevRoom or AutoQuery convention"));
+        Assert.That(warnings.First().Hint, Does.Contain("IgnoreProperties"));
+    }
+
+    [Test]
+    public async Task Check_continues_when_an_API_could_not_be_checked()
+    {
+        await StartAsync();
+        OrmLiteConnectionFactory.NamedConnections.Remove("reports");
+        var result = AppCheck.Run(HostContext.AssertAppHost());
+        var warnings = result.Attention.Where(x => x.Source == "autoquery").Select(x => x.Message).ToList();
+
+        Assert.That(warnings, Has.Count.EqualTo(3));
+        Assert.That(warnings[0], Does.StartWith("Could not check the filters of QueryDevReports: ").And.Contain("'reports'"));
+        Assert.That(warnings[1], Does.StartWith("QueryDevRooms.MinCots "));
     }
 
     [Test]

@@ -1356,11 +1356,23 @@ internal struct ExprResult
     }
 }
 
-public class TypedQuery<QueryModel, From> : ITypedQuery
+internal interface IQueryFilters
+{
+    /// <summary>
+    /// Properties of the Request DTO that never filter its results, as they don't match a field or AutoQuery convention
+    /// </summary>
+    List<string> GetUnmatchedFilters(IOrmLiteDialectProvider dialect, IAutoQueryOptions options);
+}
+
+public class TypedQuery<QueryModel, From> : ITypedQuery, IQueryFilters
 {
     static readonly Dictionary<string, GetMemberDelegate> PropertyGetters = new();
     static readonly Dictionary<string, QueryDbFieldAttribute> QueryFieldMap = new();
     static AutoCrudMetadata Meta = null!;
+
+    // Properties an interface requires are typically used by a filter of that interface, e.g. IHasTenant.TenantId
+    static readonly HashSet<string> InterfaceProperties = typeof(QueryModel).GetInterfaces()
+        .SelectMany(x => x.GetProperties()).Select(x => x.Name).ToSet();
 
     static TypedQuery()
     {
@@ -1408,26 +1420,15 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
             AppendSqlFilters(q, dto, dynamicParams, options);
         }
 
-        AppendJoins(q, dto);
+        AppendJoins(q, dto.GetType());
 
         AppendLimits(q, dto, options);
 
         var dtoAttr = dto.GetType().FirstAttribute<QueryDbAttribute>();
         var defaultTerm = dtoAttr is { DefaultTerm: QueryTerm.Or } ? "OR" : "AND";
 
-        var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var props = typeof(From).GetProperties();
-        foreach (var pi in props)
-        {
-            var attr = pi.FirstAttribute<DataMemberAttribute>();
-            if (attr?.Name == null) continue;
-            aliases[attr.Name] = pi.Name;
-        }
-        foreach (var entry in Meta.MapAttrs)
-        {
-            aliases[entry.Key] = entry.Value.To;
-        }
-            
+        var aliases = GetAliases();
+
         AppendAutoFilters(q, dto, options, req);
 
         AppendTypedQueries(q, dto, dynamicParams, defaultTerm, options, aliases);
@@ -1528,11 +1529,27 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
         }
     }
 
-    private static void AppendJoins(SqlExpression<From> q, IQueryDb dto)
+    private static Dictionary<string, string> GetAliases()
     {
-        if (dto is IJoin)
+        var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pi in typeof(From).GetProperties())
         {
-            var dtoInterfaces = dto.GetType().GetInterfaces();
+            var attr = pi.FirstAttribute<DataMemberAttribute>();
+            if (attr?.Name == null) continue;
+            aliases[attr.Name] = pi.Name;
+        }
+        foreach (var entry in Meta.MapAttrs)
+        {
+            aliases[entry.Key] = entry.Value.To;
+        }
+        return aliases;
+    }
+
+    private static void AppendJoins(SqlExpression<From> q, Type dtoType)
+    {
+        if (typeof(IJoin).IsAssignableFrom(dtoType))
+        {
+            var dtoInterfaces = dtoType.GetInterfaces();
             foreach(var innerJoin in dtoInterfaces.Where(x => x.Name.StartsWith("IJoin`")))
             {
                 var joinTypes = innerJoin.GetGenericArguments();
@@ -1640,6 +1657,36 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
         }
     }
 
+    // Custom implementations and Query Filters can use properties that AutoQuery doesn't
+    private static bool OnlyUsesAutoQuery(Type dtoType, IAutoQueryOptions options) =>
+        HostContext.Metadata.GetOperation(dtoType)?.ServiceType?.Assembly.IsDynamic == true
+        && (options as AutoQuery)?.QueryFilters?.Keys.Any(x => x.IsAssignableFrom(dtoType)) != true;
+
+    // Whether it's a filter that AutoQuery needs to match with a field
+    private static bool IsFilter(string name, IAutoQueryOptions options) =>
+        options.IgnoreProperties?.Contains(name) != true
+        && typeof(QueryBase).GetProperty(name) == null
+        && !InterfaceProperties.Contains(name)
+        && Meta.PopulateAttrs.All(x => x.Field != name);
+
+    private static string GetFieldName(string name) =>
+        QueryFieldMap.TryGetValue(name, out var attr) && attr.Field != null ? attr.Field : name;
+
+    List<string> IQueryFilters.GetUnmatchedFilters(IOrmLiteDialectProvider dialect, IAutoQueryOptions options)
+    {
+        if (!OnlyUsesAutoQuery(typeof(QueryModel), options))
+            return [];
+
+        var q = dialect.SqlExpression<From>();
+        AppendJoins(q, typeof(QueryModel));
+        var aliases = GetAliases();
+        return PropertyGetters.Keys
+            .Where(name => IsFilter(name, options)
+                && typeof(QueryModel).GetProperty(name)?.HasAttribute<IgnoreDataMemberAttribute>() != true
+                && GetQueryMatch(q, GetFieldName(name), options, aliases) == null)
+            .ToList();
+    }
+
 #if NET8_0_OR_GREATER
     /// <summary>
     /// Report filters in the request that had no effect, as its unfiltered results look like the filter worked
@@ -1653,18 +1700,13 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
             });
 
         var noMatch = $"no matching field in {typeof(From).Name} or AutoQuery convention";
-        bool CanIgnore(string name) => options.IgnoreProperties?.Contains(name) == true;
-
-        // Custom implementations and Query Filters can use properties that AutoQuery doesn't
         var dtoType = dto.GetType();
-        var onlyUsesAutoQuery = HostContext.Metadata.GetOperation(dtoType)?.ServiceType?.Assembly.IsDynamic == true
-            && (options as AutoQuery)?.QueryFilters?.Keys.Any(x => x.IsAssignableFrom(dtoType)) != true;
-        if (onlyUsesAutoQuery)
+        if (OnlyUsesAutoQuery(dtoType, options))
         {
             foreach (var entry in PropertyGetters)
             {
                 var name = entry.Key;
-                if (CanIgnore(name) || typeof(QueryBase).GetProperty(name) != null || Meta.PopulateAttrs.Any(x => x.Field == name))
+                if (!IsFilter(name, options))
                     continue;
 
                 // Properties that aren't nullable have a value when they're not in the request
@@ -1673,8 +1715,7 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
                 if (value == null || (type is { IsValueType: true } && value.Equals(type.GetDefaultValue())))
                     continue;
 
-                var fieldName = QueryFieldMap.TryGetValue(name, out var attr) && attr.Field != null ? attr.Field : name;
-                if (GetQueryMatch(q, fieldName, options, aliases) == null)
+                if (GetQueryMatch(q, GetFieldName(name), options, aliases) == null)
                     Report(name, noMatch);
             }
         }
@@ -1682,7 +1723,7 @@ public class TypedQuery<QueryModel, From> : ITypedQuery
         foreach (var key in dynamicParams.Keys)
         {
             var name = key.LeftPart('#');
-            if (CanIgnore(name) || typeof(QueryModel).GetPublicProperties().Any(x =>
+            if (options.IgnoreProperties?.Contains(name) == true || typeof(QueryModel).GetPublicProperties().Any(x =>
                     name.EqualsIgnoreCase(x.FirstAttribute<DataMemberAttribute>()?.Name)))
                 continue;
 
