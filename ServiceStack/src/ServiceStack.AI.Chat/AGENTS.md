@@ -210,7 +210,7 @@ and transport failures within the deadline; cancellation by the host remains can
     equivalent of Python's `ContextVar`), which `ResolveAllowedDirectories` consults;
   - there is no central workspace: each user has `App_Data/chat/user/<user>/workspace`
     (`ChatFeature.GetUserWorkspace`; unauthenticated requests use `default`'s). A thread without a
-    project uses that workspace plus any explicitly host-shared `ToolsConfig.AllowedDirectories`
+    project uses that workspace plus any explicitly host-shared `Tools.AllowedDirectories`
     (empty by default), where Python grants no directories. The workspace explorer and Git show a
     user only their own workspace; host-shared directories are browsable by admins only, and
     Gemini import roots and local-file message references use only the requesting user's directories;

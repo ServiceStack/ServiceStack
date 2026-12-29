@@ -922,7 +922,7 @@ public partial class ChatFeature : IPlugin, Model.IHasStringId, IConfigureServic
 
     /// <summary>
     /// A user's baseline when no project is active: their own workspace plus any directories the
-    /// host explicitly shares via ToolsConfig.AllowedDirectories (empty by default).
+    /// host explicitly shares via Tools.AllowedDirectories (empty by default).
     /// </summary>
     public List<string> DefaultWorkspaceDirectories(string? user = null) =>
         [GetUserWorkspace(user), ..SharedDirectories];

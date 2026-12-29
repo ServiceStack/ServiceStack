@@ -13,7 +13,7 @@ namespace ServiceStack.AI;
 /// <summary>
 /// Built-in LLM tools (port of llms-py's "core_tools" extension): fetch_url, grep_search, get_current_time and calc
 /// are always available; the run_* code-execution tools require the host to opt in via
-/// ChatFeature.ToolsConfig.EnableCodeExecution (a web host is not a localhost sandbox).
+/// ChatFeature.Tools.EnableCodeExecution (a web host is not a localhost sandbox).
 /// </summary>
 public class CoreToolsExtension() : ChatExtension("core_tools")
 {
@@ -118,7 +118,7 @@ public class CoreToolsExtension() : ChatExtension("core_tools")
         {
             if (!ctx.Tools.EnableCodeExecution)
                 return ChatResult.Json(ChatJson.CreateErrorResponse(
-                    "Code execution is disabled. Enable with ChatFeature.ToolsConfig.EnableCodeExecution", "Forbidden"), 403);
+                    "Code execution is disabled. Enable with ChatFeature.Tools.EnableCodeExecution", "Forbidden"), 403);
 
             var language = req.GetPathParam("language");
             var code = await req.Request.GetRawBodyAsync().ConfigAwait();

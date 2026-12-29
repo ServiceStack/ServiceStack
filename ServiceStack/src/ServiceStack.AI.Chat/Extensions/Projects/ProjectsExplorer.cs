@@ -113,7 +113,7 @@ public partial class ProjectsExtension
 {
     /// <summary>
     /// Explorer/Git roots without a project: the user's own workspace. Host-shared
-    /// ToolsConfig.AllowedDirectories are only browsable by admins (llms-py's admin fallback).
+    /// Tools.AllowedDirectories are only browsable by admins (llms-py's admin fallback).
     /// Never derived from the legacy active-project selection.
     /// </summary>
     public JsonObject ResolveExplorerWorkspace(string? projectId, string? user = null, bool isAdmin = false)

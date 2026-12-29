@@ -446,7 +446,7 @@ public partial class ProjectsExtension() : ChatExtension("projects"), IProjectsA
     /// <summary>
     /// Restrict the user's allowed directories to the active project's folder (port of
     /// set_project_directories). Without an active project a user gets their own workspace plus
-    /// any host-shared ToolsConfig.AllowedDirectories, never another user's or a central folder.
+    /// any host-shared Tools.AllowedDirectories, never another user's or a central folder.
     /// </summary>
     List<string> SetProjectDirectories(string? projectName, string? user)
     {

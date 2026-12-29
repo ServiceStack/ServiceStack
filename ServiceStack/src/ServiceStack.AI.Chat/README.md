@@ -91,7 +91,7 @@ services.AddPlugin(new ChatFeature {
     Variables = {                     // resolved before environment variables
         ["GROQ_API_KEY"] = "...",
     },
-    ToolsConfig = new() {             // server-side execution is OFF by default
+    Tools = {                         // server-side execution is OFF by default
         EnableCodeExecution = false,
         EnableFilesystemTools = false,
         AllowedDirectories = [],
@@ -270,7 +270,7 @@ tools and `run_bash` let the LLM execute code and read/write files on the server
 assumes a single-user localhost app — they are **disabled by default** and must be enabled explicitly:
 
 ```csharp
-ToolsConfig = new() {
+Tools = {
     EnableCodeExecution = true,
     EnableFilesystemTools = true,
     AllowedDirectories = ["/srv/workspace"],   // every path is validated against these
@@ -294,7 +294,7 @@ public IP addresses. This also applies to redirects. It connects directly, witho
 Use `AllowPrivateAddress` to allow trusted internal sites:
 
 ```csharp
-ToolsConfig = new() {
+Tools = {
     AllowPrivateAddress = (host, ip) => host == "wiki.internal.example.org",
 }
 ```
@@ -455,7 +455,7 @@ kebab-case slug of its name unless set), its `publish` becomes a path relative t
 old `paths` array — along with the `$WORKSPACE`/`$TEMP` aliases — is dropped the next time the project
 is saved. Projects that pointed at directories outside `App_Data/chat` no longer reach them; move the
 files under `user/<user>/projects/<folder>/` (created for you on save) or `user/<user>/workspace/`, or
-explicitly share them with every user's tools via `ToolsConfig.AllowedDirectories`.
+explicitly share them with every user's tools via `Tools.AllowedDirectories`.
 
 ## Outbound MCP tools (C# only)
 

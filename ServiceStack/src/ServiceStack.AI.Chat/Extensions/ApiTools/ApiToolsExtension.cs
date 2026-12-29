@@ -7,7 +7,7 @@ namespace ServiceStack.AI;
 
 /// <summary>
 /// Lets the LLM discover and call the App's own ServiceStack APIs, opted in with [Tool] or
-/// ChatFeature.ToolsConfig.ApiTools. Requires ToolsConfig.EnableApiTools.
+/// ChatFeature.ApiTools. Requires Tools.EnableApiTools.
 /// <para>
 /// Three tools rather than one per API: an App's whole API surface is far too large to keep in
 /// context (270 APIs is ~156K tokens of schema), so only the search index is ever loaded eagerly,

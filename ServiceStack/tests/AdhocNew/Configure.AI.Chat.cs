@@ -28,7 +28,7 @@ public class ConfigureAiChat : IHostingStartup
                 // ],
 
                 // Server-side code execution + filesystem tools are opt-in, e.g:
-                // ToolsConfig = new() {
+                // Tools = {
                 //     EnableCodeExecution = true,
                 //     EnableFilesystemTools = true,
                 //     AllowedDirectories = [Path.Combine(Path.GetTempPath(), "chat-workspace")],

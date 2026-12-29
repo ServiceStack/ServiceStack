@@ -9,8 +9,8 @@ namespace ServiceStack.AI;
 /// <summary>
 /// Filesystem + shell tools (port of llms-py's "computer" extension, itself a port of Anthropic's
 /// Filesystem MCP server). All paths are validated against the user's resolved allowed directories.
-/// Both groups are OFF by default: "filesystem" requires ToolsConfig.EnableFilesystemTools and
-/// "computer" (run_bash) requires ToolsConfig.EnableCodeExecution.
+/// Both groups are OFF by default: "filesystem" requires Tools.EnableFilesystemTools and
+/// "computer" (run_bash) requires Tools.EnableCodeExecution.
 /// The desktop-only tools (open, screen control, Anthropic editor) are not ported — they don't
 /// apply to a web host; edit_file covers file editing.
 /// </summary>
