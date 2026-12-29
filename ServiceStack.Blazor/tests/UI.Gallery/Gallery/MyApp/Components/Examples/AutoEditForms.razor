@@ -1,0 +1,6 @@
+<AutoEditForm FormStyle="FormStyle.Card" Model="Booking" Edit="booking"
+              ApiType="typeof(UpdateBooking)" DeleteApiType="typeof(DeleteBooking)" />
+
+@code {
+    Booking booking = Create.Booking("First Booking!", RoomType.Queen, 10, 100, "employee@email.com");
+}

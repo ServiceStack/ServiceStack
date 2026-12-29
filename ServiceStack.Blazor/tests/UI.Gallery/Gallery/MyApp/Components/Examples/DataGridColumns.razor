@@ -1,0 +1,15 @@
+<DataGrid Items=@forecasts class="max-w-screen-md" TableStyle="TableStyle.StripedRows | TableStyle.UppercaseHeadings">
+    <Column Field="(WeatherForecast x) => x.Date" Format="dd/MM/yyyy" />
+    <Column Title="Temp. (C)" Field="(WeatherForecast x) => x.TemperatureC" />
+    <Column Title="Temp. (F)" Field="(WeatherForecast x) => x.TemperatureF" />
+    <Column Field="(WeatherForecast x) => x.Summary" />
+</DataGrid>
+
+@code {
+    List<WeatherForecast> forecasts = [
+        new() { Date = new DateTime(2027, 5, 6), TemperatureC = 1, Summary = "Freezing" },
+        new() { Date = new DateTime(2027, 5, 7), TemperatureC = 14, Summary = "Bracing" },
+        new() { Date = new DateTime(2027, 5, 8), TemperatureC = 23, Summary = "Balmy" },
+        new() { Date = new DateTime(2027, 5, 9), TemperatureC = -2, Summary = "Chilly" },
+    ];
+}

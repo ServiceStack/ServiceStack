@@ -1,0 +1,15 @@
+<div class="grid grid-cols-2 gap-6">
+    @foreach (var input in inputs)
+    {
+        <DynamicInput Input=@input Model=@model />
+    }
+</div>
+
+@code {
+    Dictionary<string, object?> model = new() { ["Name"] = "web1", ["Region"] = "Europe" };
+
+    List<InputInfo> inputs = [
+        new() { Id = "Name", Type = "text" },
+        new() { Id = "Region", Type = "select", AllowableValues = ["Asia", "Europe", "US"] },
+    ];
+}

@@ -1,0 +1,13 @@
+<div class="space-y-8">
+    <FileInput Id="photo" @bind-Value="photo" Accept="image/*" />
+    <FileInput Id="attachments" Multiple="true" Files=@files />
+</div>
+
+@code {
+    string? photo = "/profiles/1.jpg";
+
+    List<UploadedFile> files = [
+        new() { FileName = "profile.jpg", FilePath = "/profiles/2.jpg", ContentLength = 24_000 },
+        new() { FileName = "hosting.md", FilePath = "/content/hosting.md", ContentLength = 3_500 },
+    ];
+}

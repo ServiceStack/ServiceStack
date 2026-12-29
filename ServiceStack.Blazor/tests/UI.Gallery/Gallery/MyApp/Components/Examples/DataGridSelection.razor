@@ -1,0 +1,16 @@
+<DataGrid Model="Track" Items=@Track.Results AllowSelection="true" RowSelected="x => selected = x">
+    <Column Field="(Track x) => x.Name" />
+    <Column Field="(Track x) => x.Artist" />
+    <Column Field="(Track x) => x.Album">
+        <Template>
+            <i>@context.Album</i>
+        </Template>
+    </Column>
+    <Column Field="(Track x) => x.Year" VisibleFrom="Breakpoint.Medium" />
+</DataGrid>
+
+<p class="mt-4">Selected: @(selected?.Name ?? "none")</p>
+
+@code {
+    Track? selected;
+}

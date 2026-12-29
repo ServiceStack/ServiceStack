@@ -1,0 +1,12 @@
+<div class="grid grid-cols-3 gap-6">
+    <SelectInput @bind-Value="room" Id="roomType" Options=@(Enum.GetValues<RoomType>()) />
+    <SelectInput @bind-Value="size" Id="size" Values=@(["Small", "Medium", "Large"]) />
+    <SelectInput @bind-Value="country" Id="country" Entries=@countries />
+</div>
+
+@code {
+    RoomType room = RoomType.Queen;
+    string size = "Medium";
+    string country = "AU";
+    KeyValuePair<string, string>[] countries = [new("AU", "Australia"), new("JP", "Japan"), new("US", "United States")];
+}

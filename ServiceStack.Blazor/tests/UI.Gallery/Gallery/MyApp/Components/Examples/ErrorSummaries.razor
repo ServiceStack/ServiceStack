@@ -1,0 +1,5 @@
+<ErrorSummary Status=@status />
+
+@code {
+    ResponseStatus status = new() { ErrorCode = "Forbidden", Message = "Requires Employee Role" };
+}

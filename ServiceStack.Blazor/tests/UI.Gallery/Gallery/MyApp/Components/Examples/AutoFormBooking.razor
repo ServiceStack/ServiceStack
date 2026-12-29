@@ -1,0 +1,10 @@
+<AutoForm Request="CreateBooking" Response="IdResponse" Success="x => id = x.Id" />
+
+@if (id != null)
+{
+    <p class="mt-4">Created Booking @id</p>
+}
+
+@code {
+    string? id;
+}

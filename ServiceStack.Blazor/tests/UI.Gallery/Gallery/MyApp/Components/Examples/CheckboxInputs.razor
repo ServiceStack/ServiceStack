@@ -1,0 +1,9 @@
+<div class="space-y-4">
+    <CheckboxInput @bind-Value="subscribe" Id="subscribe" Help="A summary of new features each month" />
+    <CheckboxInput @bind-Value="terms" Id="terms" Label="I accept the Terms of Service" />
+</div>
+
+@code {
+    bool subscribe = true;
+    bool terms;
+}

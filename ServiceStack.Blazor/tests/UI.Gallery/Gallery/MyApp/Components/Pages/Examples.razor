@@ -1,0 +1,35 @@
+@page "/examples"
+@page "/examples/{Name}"
+@layout EmptyLayout
+@rendermode RenderMode.InteractiveServer
+
+@* Hosts the examples used in https://docs.servicestack.net/blazor/ and its screenshots *@
+
+@if (Types.TryGetValue(Name ?? "", out var type))
+{
+    <PageTitle>@Name</PageTitle>
+    <div id="example" class="p-8">
+        <DynamicComponent Type=@type />
+    </div>
+}
+else
+{
+    <PageTitle>Examples</PageTitle>
+    <div class="p-6">
+        <Heading1>Component Examples</Heading1>
+        <ul class="columns-2 md:columns-3">
+        @foreach (var name in Types.Keys)
+        {
+            <li><TextLink href=@($"/examples/{name}")>@name</TextLink></li>
+        }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Name { get; set; }
+
+    static readonly SortedDictionary<string, Type> Types = new(typeof(Examples).Assembly.GetTypes()
+        .Where(x => x.Namespace == "MyApp.Components.Examples" && typeof(IComponent).IsAssignableFrom(x))
+        .ToDictionary(x => x.Name), StringComparer.OrdinalIgnoreCase);
+}

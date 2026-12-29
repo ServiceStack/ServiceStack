@@ -1,0 +1,17 @@
+<PrimaryButton onclick="() => show = true">Open Panel</PrimaryButton>
+
+@if (show)
+{
+    <SlideOver Title="Booking" SubHeading="Details of this booking" Done="() => show = false">
+        <div class="p-6 space-y-6">
+            <TextInput @bind-Value="name" Id="name" />
+            <SelectInput @bind-Value="room" Id="roomType" Options=@(Enum.GetValues<RoomType>()) />
+        </div>
+    </SlideOver>
+}
+
+@code {
+    bool show;
+    string? name = "First Booking!";
+    RoomType room = RoomType.Queen;
+}

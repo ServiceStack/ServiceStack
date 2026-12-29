@@ -1,0 +1,15 @@
+<PrimaryButton onclick="() => show = true">Open Dialog</PrimaryButton>
+
+@if (show)
+{
+    <ModalDialog Id="hello" Show="true" Close="() => show = false" SizeClass="sm:max-w-md sm:w-full">
+        <div class="p-8">
+            <Heading3>Hello Blazor!</Heading3>
+            <p>Close it with the button or by clicking outside of it.</p>
+        </div>
+    </ModalDialog>
+}
+
+@code {
+    bool show;
+}

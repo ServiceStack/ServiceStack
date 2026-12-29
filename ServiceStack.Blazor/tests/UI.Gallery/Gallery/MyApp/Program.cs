@@ -33,7 +33,7 @@ services.AddDataProtection()
 // $ dotnet ef database update
 var connectionString = config.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite(connectionString, b => b.MigrationsAssembly(nameof(MyApp))));
+    options.UseSqlite(connectionString, b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.GetName().Name)));
 //services.AddDatabaseDeveloperPageExceptionFilter();
 
 services.AddIdentityCore<ApplicationUser>(options => options.SignIn.RequireConfirmedAccount = true)
@@ -58,12 +58,9 @@ builder.Services.AddSwaggerGen();
 
 // Register all services
 Console.WriteLine("services.AddServiceStack()");
-builder.Services.AddServiceStack(typeof(MyServices).Assembly, c => {
-    c.AddSwagger(o => {
-        //o.AddJwtBearer();
-        o.AddBasicAuth();
-    });
-});
+builder.Services.AddServiceStackSwagger();
+builder.Services.AddBasicAuth<ApplicationUser>();
+builder.Services.AddServiceStack(typeof(MyServices).Assembly);
 
 var app = builder.Build();
 

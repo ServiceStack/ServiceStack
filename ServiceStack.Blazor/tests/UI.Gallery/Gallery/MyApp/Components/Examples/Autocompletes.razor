@@ -1,0 +1,35 @@
+@inherits AppAuthComponentBase
+
+<div class="space-y-6">
+    <Autocomplete T="Contact" Options="contacts" @bind-Value="contact" Id="contact" Label="Contact"
+        Match="(x, value) => x!.DisplayName.Contains(value, StringComparison.OrdinalIgnoreCase)"
+        placeholder="Select Contact">
+        <Item>
+            <div class="flex items-center">
+                <Icon class="h-6 w-6 flex-shrink-0 rounded-full" Src=@context.ProfileUrl />
+                <span class="ml-3 truncate">@context.DisplayName</span>
+            </div>
+        </Item>
+    </Autocomplete>
+
+    <Autocomplete Options="contacts" @bind-Values="selected" Id="contacts" Label="Contacts"
+        Match="(x, value) => x!.DisplayName.Contains(value, StringComparison.OrdinalIgnoreCase)"
+        placeholder="Select Contacts">
+        <Item>
+            <span class="block truncate">@context.DisplayName</span>
+        </Item>
+    </Autocomplete>
+    <p>Selected: @(selected.Count > 0 ? string.Join(", ", selected.Select(x => x.DisplayName)) : "none")</p>
+</div>
+
+@code {
+    List<Contact> contacts = new();
+    Contact? contact;
+    List<Contact> selected = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var api = await ApiAsync(new QueryContacts());
+        contacts = api.Response?.Results ?? new();
+    }
+}

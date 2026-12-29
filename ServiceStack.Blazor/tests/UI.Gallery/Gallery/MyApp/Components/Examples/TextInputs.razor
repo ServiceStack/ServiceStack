@@ -1,0 +1,19 @@
+<div class="grid grid-cols-2 gap-6">
+    <TextInput @bind-Value="name" Id="name" placeholder="Your full name" />
+    <TextInput @bind-Value="email" Id="email" type="email" Label="Email address" Help="We'll never share it" />
+    <TextInput @bind-Value="password" Id="password" type="password" />
+    <TextInput @bind-Value="age" Id="age" type="number" min="18" />
+    <DateTimeInput @bind-Value="date" Id="startDate" />
+    <TextInput @bind-Value="color" Id="color" type="color" class="h-9" />
+</div>
+<TextAreaInput @bind-Value="notes" Id="notes" FieldClass="mt-6" placeholder="Notes about this booking" />
+
+@code {
+    string? name;
+    string? email = "user@email.com";
+    string? password = "secret";
+    int? age = 21;
+    DateTime? date = new DateTime(2027, 5, 1);
+    string? color = "#4f46e5";
+    string? notes;
+}

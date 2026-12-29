@@ -1,0 +1,9 @@
+<AutoForm Request="CreateCoupon" Response="IdResponse" Model=@model Title="Add a Coupon" SubmitLabel="Add" ResetOnSuccess="true">
+    <Buttons>
+        <SecondaryButton href="/grid/coupons">Cancel</SecondaryButton>
+    </Buttons>
+</AutoForm>
+
+@code {
+    CreateCoupon model = new() { Discount = 10, ExpiryDate = new DateTime(2027, 12, 31) };
+}

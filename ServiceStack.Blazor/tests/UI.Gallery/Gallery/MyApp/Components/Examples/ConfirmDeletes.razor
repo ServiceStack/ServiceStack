@@ -1,0 +1,10 @@
+<ConfirmDelete OnDelete="() => deleted = true" />
+
+@if (deleted)
+{
+    <p class="mt-4">Deleted!</p>
+}
+
+@code {
+    bool deleted;
+}

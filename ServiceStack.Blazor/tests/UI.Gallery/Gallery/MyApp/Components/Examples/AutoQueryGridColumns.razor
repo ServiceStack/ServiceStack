@@ -1,0 +1,29 @@
+<AutoQueryGrid Model="Booking" Apis="Apis.AutoQuery<QueryBookings,CreateBooking,UpdateBooking,DeleteBooking>()">
+    <Columns>
+        <Column Field="(Booking x) => x.Id" class="text-gray-900" />
+        <Column Field="(Booking x) => x.Name" VisibleFrom="Breakpoint.Large" />
+        <Column Field="(Booking x) => x.RoomType">
+            <Header>
+                <span class="hidden lg:inline">Room </span>Type
+            </Header>
+        </Column>
+        <Column Field="(Booking x) => x.Cost" Format="C" />
+        <Column Field="(Booking x) => x.BookingStartDate" Formatter="FormatDate">
+            <Header>
+                Start<span class="hidden lg:inline"> Date</span>
+            </Header>
+        </Column>
+        <Column Title="Voucher" Field="(Booking x) => x.Discount">
+            <Template>
+                @if (context.Discount != null)
+                {
+                    <TextLink href=@($"/grid/coupons?Id={context.Discount.Id}")>@context.Discount.Description</TextLink>
+                }
+            </Template>
+        </Column>
+    </Columns>
+</AutoQueryGrid>
+
+@code {
+    string FormatDate(object o) => o is DateTime d ? d.ToShortDateString() : "";
+}

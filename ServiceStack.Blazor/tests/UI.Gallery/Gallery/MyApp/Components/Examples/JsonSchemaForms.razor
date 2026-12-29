@@ -1,0 +1,33 @@
+@using System.Text.Json.Nodes
+
+<JsonSchemaForm @ref="form" Schema=@schema @bind-Value="value" />
+
+<PrimaryButton class="mt-4" onclick="Save">Save</PrimaryButton>
+
+@code {
+    JsonSchemaForm? form;
+
+    JsonObject schema = JsonNode.Parse("""
+    {
+      "title": "Server",
+      "type": "object",
+      "required": ["name", "region"],
+      "properties": {
+        "name": { "type": "string", "description": "Lower case letters and numbers" },
+        "region": { "type": "string", "enum": ["Asia", "Europe", "US"] },
+        "autoScale": { "type": "boolean" },
+        "ports": { "type": "array", "items": { "type": "integer" } }
+      }
+    }
+    """)!.AsObject();
+
+    JsonNode? value = JsonNode.Parse("""{ "name": "web1", "region": "Europe", "autoScale": true, "ports": [80, 443] }""");
+
+    void Save()
+    {
+        if (form!.Validate() == null)
+        {
+            // value is valid
+        }
+    }
+}

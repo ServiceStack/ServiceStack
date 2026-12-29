@@ -1,0 +1,18 @@
+<AutoQuerySchema Model="Contact" Id="ContactsList" Take="5">
+    <ToolbarButtons>
+        <SecondaryButton href="/api/QueryContacts?format=csv" class="ml-2">Export</SecondaryButton>
+    </ToolbarButtons>
+    <Columns>
+        <Column Title="Name" Field="(Contact x) => x.DisplayName">
+            <Template>
+                <div class="flex items-center">
+                    <Icon class="h-8 w-8 rounded-full" Src=@context.ProfileUrl />
+                    <span class="ml-3">@context.DisplayName</span>
+                </div>
+            </Template>
+        </Column>
+        <Column Field="(Contact x) => x.JobType" />
+        <Column Title="Salary" Field="(Contact x) => x.SalaryExpectation" Format="C0" />
+        <Column Field="(Contact x) => x.Email" VisibleFrom="Breakpoint.Large" />
+    </Columns>
+</AutoQuerySchema>

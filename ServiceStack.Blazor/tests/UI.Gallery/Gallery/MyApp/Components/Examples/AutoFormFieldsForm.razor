@@ -1,0 +1,29 @@
+@inherits AppAuthComponentBase
+
+<form @onsubmit="submit" @onsubmit:preventDefault class="shadow sm:rounded-md">
+    <div class="space-y-6 py-6 px-4 sm:p-6 bg-white dark:bg-black">
+        <Heading3>Edit Booking</Heading3>
+        <AutoFormFields Type="typeof(Booking)" Api="api" FormLayout="formLayout" ModelDictionary="model" />
+    </div>
+    <div class="bg-gray-50 dark:bg-gray-800 px-4 py-3 text-right sm:px-6">
+        <PrimaryButton type="submit">Save</PrimaryButton>
+    </div>
+</form>
+
+@code {
+    IHasErrorStatus? api;
+    Dictionary<string, object> model = new();
+    List<InputInfo>? formLayout;
+
+    protected override void OnInitialized()
+    {
+        var booking = Create.Booking("First Booking!", RoomType.Queen, 10, 100, "employee@email.com");
+        model = booking.ToModelDictionary();
+        formLayout = typeof(UpdateBooking).ToMetadataType().CreateFormLayout<Booking>();
+    }
+
+    async Task submit()
+    {
+        api = await ApiAsync(model.FromModelDictionary<UpdateBooking>());
+    }
+}
