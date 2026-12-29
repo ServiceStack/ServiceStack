@@ -310,6 +310,15 @@ public partial class DevFeature : IPlugin, Model.IHasStringId
         }
     }
 
+    private List<DevAttention> GetRequestWarnings(DateTime since)
+    {
+        lock (requestAttention)
+        {
+            return requestAttention.Where(x => x.Severity == DevAttention.Warning && x.LastSeen >= since)
+                .Select(x => x.Clone()).ToList();
+        }
+    }
+
     /// <summary>
     /// Deserialize a JSON Request Body as normal, then report any of its properties that were ignored
     /// </summary>

@@ -35,6 +35,15 @@ public class DevApiManager : IPost, IReturn<DevApiResponse>
 }
 [Authorize(Roles = "Manager")]
 public class DevApiAuthorize : IGet, IReturn<DevApiResponse> {}
+public class DevApiItem
+{
+    public int Id { get; set; }
+    public string? Name { get; set; }
+}
+public class QueryDevApiItems : QueryDb<DevApiItem>
+{
+    public string? NameContains { get; set; }
+}
 public class DevApiFails : IGet, IReturn<DevApiResponse> {}
 
 public class DevApiResponse
@@ -100,6 +109,7 @@ public class DevApiTaskTests
             options.SessionFactory = () => new CustomUserSession();
             options.CredentialsAuth();
         })));
+        services.AddPlugin(new AutoQueryFeature());
         services.AddServiceStack(typeof(DevApiServices).Assembly);
 
         // The server is never started
@@ -180,6 +190,29 @@ public class DevApiTaskTests
         var text = failed.ToText();
         Assert.That(text, Does.StartWith("GET /api/DevApiFails (not signed in)\n500 Internal Server Error\n"));
         Assert.That(text, Does.Contain("Failed request:").And.Contain("NoTable"));
+    }
+
+    [Test]
+    public async Task Reports_names_that_were_ignored()
+    {
+        Init();
+        async Task<string[]> Ignored(string api, string? body = null)
+        {
+            var result = await feature.CallApiAsync(api, Manager, () => body);
+            foreach (var warning in result.Warnings)
+                Assert.That(result.ToText(), Does.Contain("WARN  " + warning.Message));
+            return result.Warnings.Select(x => x.Message.RightPart(" ignored '").LeftPart("'")).ToArray();
+        }
+
+        Assert.That(await Ignored("DevApiAnon?Nam=A&name=B&jsconfig=eccn"), Is.EqualTo(new[] { "Nam" }));
+        Assert.That(await Ignored("DevApiAnon?Name=A"), Is.Empty);
+        Assert.That(await Ignored("DevApiManager?Coun=1", """{"name":"A","cuont":2}"""), Is.EquivalentTo(new[] { "Coun", "cuont" }));
+        Assert.That(await Ignored(nameof(DevApiManager), """{"name":"A","count":2}"""), Is.Empty);
+
+        using (var db = HostContext.AppHost.GetDbConnection())
+            db.CreateTableIfNotExists<DevApiItem>();
+        Assert.That(await Ignored("QueryDevApiItems?NameContains=A&IdGreaterThan=1&Take=1&OrderBy=Name"), Is.Empty);
+        Assert.That(await Ignored("QueryDevApiItems?NameContain=A"), Is.EqualTo(new[] { "NameContain" }));
     }
 
     [Test]

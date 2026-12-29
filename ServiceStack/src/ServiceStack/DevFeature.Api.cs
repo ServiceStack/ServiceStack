@@ -2,9 +2,11 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.Serialization;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +25,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 using ServiceStack.Auth;
+using ServiceStack.Host;
 using ServiceStack.Text;
 using ServiceStack.Web;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -137,6 +140,7 @@ public partial class DevFeature
             ? await SignInAsync(services, userName).ConfigAwait()
             : null;
 
+        var startedAt = DateTime.UtcNow;
         using var response = new MemoryStream();
         var status = 0;
         string? contentType = null, location = null;
@@ -173,8 +177,25 @@ public partial class DevFeature
             Location = location,
             Body = response.ToArray(),
             // Where it failed and its SQL. Other failures are explained by their response.
+            Warnings = [..GetUnknownParams(op, method, path, query), ..GetRequestWarnings(startedAt)],
             Failure = status >= 500 ? requests.GetAll().OrderByDescending(x => x.LastSeen).FirstOrDefault() : null,
         };
+    }
+
+    // AutoQuery reports its own, as it can also filter by names that aren't in the Request DTO
+    private static IEnumerable<DevAttention> GetUnknownParams(Operation? op, string method, string path, string query)
+    {
+        if (op == null || op.RequestType.HasInterface(typeof(IQuery)))
+            return [];
+        var props = TypeProperties.Get(op.RequestType).PublicPropertyInfos;
+        var known = props.Select(x => x.Name)
+            .Concat(props.Select(x => x.FirstAttribute<DataMemberAttribute>()?.Name).OfType<string>())
+            .Concat(HostContext.Config.IgnoreWarningsOnPropertyNames)
+            .ToSet(StringComparer.OrdinalIgnoreCase);
+        return QueryHelpers.ParseQuery(query).Keys
+            .Where(x => !known.Contains(x.LeftPart('[').LeftPart('.')))
+            .Select(x => new DevAttention(DevAttention.Warning, "request",
+                $"{method} {path} ignored '{x}': not a property of {op.RequestType.Name}"));
     }
 
     private static RequestDelegate CreatePipeline(IServiceProvider services, IEndpointRouteBuilder routes)
@@ -264,6 +285,10 @@ public class DevApiResult
     public string? ContentType { get; set; }
     public string? Location { get; set; }
     public byte[] Body { get; set; } = [];
+    /// <summary>
+    /// What the API ignored, e.g. names in the request that don't exist
+    /// </summary>
+    public List<DevAttention> Warnings { get; set; } = [];
     public DevRequest? Failure { get; set; }
 
     private static readonly JsonSerializerOptions IndentedOptions = new(DevFeature.JsonOptions) { WriteIndented = true };
@@ -277,6 +302,8 @@ public class DevApiResult
             sb.Append($"Location: {Location}\n");
         if (Body.Length > 0)
             sb.Append($"\n{GetBody()}\n");
+        foreach (var warning in Warnings)
+            sb.Append($"\nWARN  {warning.Message}\n{(warning.Hint != null ? $"      {warning.Hint}\n" : "")}");
         if (Failure != null)
             sb.Append($"\nFailed request:\n{JsonSerializer.Serialize(Failure, IndentedOptions)}\n");
         return sb.ToString();
