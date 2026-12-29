@@ -45,7 +45,7 @@
 
     <Target Name="CombineTailwind" AfterTargets="Build" Condition=" '$(MYTHZ_TOKEN)' != '' ">
         <Exec Command="echo CombineTailwind..." />
-        <CreateItem Include="./Components/Tailwind/**/*.razor">
+        <CreateItem Include="./Components/Tailwind/**/*.razor;./Components/Tailwind/Schemas/*.razor.cs">
             <Output TaskParameter="Include" ItemName="TailwindHtmlFiles" />
         </CreateItem>
         <CreateItem Include="./CssDefaults.cs">
@@ -57,6 +57,7 @@
         <WriteLinesToFile File="./dist/tailwind.html" Lines="@(TailwindHtmlFilesLines)" Overwrite="true" />
         <WriteLinesToFile File="../../tests/ServiceStack.Blazor.Server.Tests/Server/wwwroot/tailwind/ServiceStack.Blazor.html" Lines="@(TailwindHtmlFilesLines)" Overwrite="true" />
         <WriteLinesToFile File="../../tests/UI.Gallery/Gallery.Server/wwwroot/tailwind/ServiceStack.Blazor.html" Lines="@(TailwindHtmlFilesLines)" Overwrite="true" />
+        <WriteLinesToFile File="../../tests/UI.Gallery/Gallery/MyApp/wwwroot/tailwind/ServiceStack.Blazor.html" Lines="@(TailwindHtmlFilesLines)" Overwrite="true" />
         <Exec Command="tailwindcss -o tailwind.css --content=&quot;./*.html&quot; --minify" WorkingDirectory="dist" />
     </Target>
 

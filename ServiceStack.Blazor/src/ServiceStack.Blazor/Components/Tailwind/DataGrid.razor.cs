@@ -65,6 +65,19 @@ public partial class DataGrid<Model> : UiComponentBase
     [Parameter] public Func<MouseEventArgs, DOMRect>? FiltersTopLeftResolver { get; set; }
     [Parameter] public int MaxFieldLength { get; set; } = BlazorConfig.Instance.MaxFieldLength;
 
+    /// <summary>
+    /// Get the filters and sort order of columns from here, instead of saving them in Local Storage
+    /// </summary>
+    [Parameter] public Func<Column<Model>, ColumnSettings>? ColumnSettings { get; set; }
+    /// <summary>
+    /// When the user changes the filters or sort order of a column, when using ColumnSettings
+    /// </summary>
+    [Parameter] public EventCallback<Column<Model>> ColumnSettingsChanged { get; set; }
+    /// <summary>
+    /// Format the values of columns without their own Format. Return null to use the default format
+    /// </summary>
+    [Parameter] public Func<object, FormatInfo?, string?>? ValueFormatter { get; set; }
+
     DOMRect? tableRect;
     [Inject] public IJSRuntime JS { get; set; }
 
@@ -118,6 +131,11 @@ public partial class DataGrid<Model> : UiComponentBase
     async Task OnFilterSave(List<Filter> filters)
     {
         ShowFilters!.Settings.Filters = filters;
+        if (ColumnSettings != null)
+        {
+            await ColumnSettingsChanged.InvokeAsync(ShowFilters);
+            return;
+        }
         await ShowFilters.SaveSettingsAsync();
         await FiltersChanged.InvokeAsync();
     }
@@ -171,6 +189,18 @@ public partial class DataGrid<Model> : UiComponentBase
         columns.Add(column);
         // Required to render DataGrid in pre/server rendered mode
         StateHasChanged();
+    }
+
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (ColumnSettings != null && ShowFilters == null)
+        {
+            foreach (var column in columns)
+            {
+                column.Settings = ColumnSettings(column);
+            }
+        }
     }
 
     protected override void OnAfterRender(bool firstRender)

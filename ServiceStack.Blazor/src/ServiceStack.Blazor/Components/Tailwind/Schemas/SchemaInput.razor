@@ -1,0 +1,51 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+
+@if (Property.IsLookup)
+{
+    <SchemaLookup Property=@Property Model=@Model Status=@Status Label=@Label Help=@Help />
+}
+else if (Property.IsFile)
+{
+    <FileInput Id=@Property.Name Status=@Status Label=@Label Help=@Help Multiple=@Property.Multiple Accept=@Property.Accept
+               LabelClass=@Property.LabelCss Value=@(Property.Multiple ? null : Text) Files=@uploadedFiles
+               OnInput="e => Files[Property.Name] = e" />
+}
+else if (Property.IsComplex)
+{
+    @* arrays have their own heading *@
+    @if (Property.Type != "array")
+    {
+        <label class=@ClassNames(TextInput.LabelClasses, "mb-1", Property.LabelCss)>@Label</label>
+    }
+    <JsonSchemaForm Schema=@Property.Json Value=@complexValue ValueChanged="OnComplexChanged" Status=@complexStatus ShowTitle=@(Property.Type == "array") ReadOnly=@IsReadOnly />
+    @if (Help != "")
+    {
+        <p class="mt-2 text-sm text-gray-500">@Help</p>
+    }
+}
+else if (Property.Widget == Html.Input.Types.Tag || (Property.Type == "array" && Property.Items?["enum"] == null))
+{
+    <TagInput Id=@Property.Name Status=@Status Label=@Label Help=@Help LabelClass=@Property.LabelCss @bind-Value="Tags" />
+}
+else if (Property.Type == "array")
+{
+    <JsonSchemaForm Schema=@Property.Json Value=@complexValue ValueChanged="OnComplexChanged" Status=@complexStatus ReadOnly=@IsReadOnly />
+}
+else if (entries.Count > 0)
+{
+    <SelectInput Id=@Property.Name Status=@Status Label=@Label LabelClass=@Property.LabelCss Entries=@SelectEntries @bind-Value="Text" @attributes="Attributes" />
+    @if (Help != "")
+    {
+        <p class="mt-2 text-sm text-gray-500">@Help</p>
+    }
+}
+else if (Property.Type == "boolean")
+{
+    <CheckboxInput Id=@Property.Name Status=@Status Label=@Label Help=@Help LabelClass=@Property.LabelCss class=@Property.InputCss @bind-Value="Checked" @attributes="Attributes" />
+}
+else
+{
+    <TextInput Id=@Property.Name Status=@Status Label=@Label Help=@Help type=@InputType placeholder=@(Property.Placeholder ?? "")
+               LabelClass=@Property.LabelCss class=@Property.InputCss @bind-Value="Text" @attributes="Attributes" />
+}

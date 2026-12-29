@@ -26,6 +26,21 @@ public class SystemJsonTests
     [OneTimeTearDown]
     public void OneTimeTearDown() => JsConfig.Reset();
 
+    [TestCase("04:05", 4, 5, 0)]
+    [TestCase("04:05:06", 4, 5, 6)]
+    [TestCase("PT4H5M6S", 4, 5, 6)]
+    public void Can_deserialize_times(string value, int hours, int minutes, int seconds)
+    {
+        Assert.That(System.Text.Json.JsonSerializer.Deserialize<TimeOnly>($"\"{value}\"", Options), Is.EqualTo(new TimeOnly(hours, minutes, seconds)));
+        Assert.That(System.Text.Json.JsonSerializer.Deserialize<TimeSpan>($"\"{value}\"", Options), Is.EqualTo(new TimeSpan(hours, minutes, seconds)));
+    }
+
+    [TestCase("nope")]
+    [TestCase("25:00")]
+    [TestCase("P2D")]
+    public void Does_not_change_invalid_times_to_midnight(string value) =>
+        Assert.Throws<JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<TimeOnly>($"\"{value}\"", Options));
+
     [Test]
     public void SystemJson_Does_serialize_AllTypes()
     {

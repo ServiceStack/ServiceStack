@@ -74,6 +74,14 @@ public partial class AutoQueryGrid<Model> : AuthBlazorComponentBase, IDisposable
     [Parameter] public EventCallback<Column<Model>> HeaderSelected { get; set; }
     [Parameter] public EventCallback<Model> RowSelected { get; set; }
     [Parameter] public EventCallback<List<Model>> DataLoaded { get; set; }
+    /// <summary>
+    /// After a row is created or updated
+    /// </summary>
+    [Parameter] public EventCallback<Model> Save { get; set; }
+    /// <summary>
+    /// After a row is deleted
+    /// </summary>
+    [Parameter] public EventCallback<Model> Delete { get; set; }
     [Parameter] public ApiPrefs? Prefs { get; set; }
     [Parameter] public bool MonitorNavigationChanges { get; set; } = true;
     AutoCreateForm<Model>? AutoCreateForm { get; set; }
@@ -275,6 +283,24 @@ public partial class AutoQueryGrid<Model> : AuthBlazorComponentBase, IDisposable
     {
         lastQuery = null;
         OnEditDone();
+    }
+
+    async Task OnEditSaveAsync(Model model)
+    {
+        OnEditSave(model);
+        await Save.InvokeAsync(model);
+    }
+
+    async Task OnEditDeleteAsync(Model model)
+    {
+        OnEditSave(model);
+        await Delete.InvokeAsync(model);
+    }
+
+    async Task OnNewSaveAsync(Model model)
+    {
+        OnNewSave(model);
+        await Save.InvokeAsync(model);
     }
 
     public void OnNewSave(Model model)

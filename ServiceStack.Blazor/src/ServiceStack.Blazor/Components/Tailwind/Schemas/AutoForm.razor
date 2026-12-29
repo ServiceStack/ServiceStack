@@ -1,0 +1,44 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@typeparam Request
+@typeparam Response
+@inherits SchemaComponentBase
+
+<div class=@(@class)>
+@if (loadError != null)
+{
+    <ErrorSummary ExplicitStatus=@loadError />
+}
+else if (schema == null)
+{
+    <Loading class="p-4 text-xl text-gray-500 dark:text-gray-400" ImageClass="w-5 h-5" />
+}
+else if (!CanAccess(schema.OperationType))
+{
+    <Alert HtmlMessage=@(InvalidAccessMessage(schema.OperationType) ?? "You need to be signed in") />
+}
+else
+{
+    <SchemaModals>
+        <form @onsubmit="SubmitAsync" class=@FormClass>
+            @if (ShowTitle)
+            {
+                <div class="px-4 py-4 sm:px-6 border-b border-gray-200 dark:border-gray-700">
+                    <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@(Title ?? schema.Title)</h3>
+                    @if (schema.Subtitle is { } subtitle)
+                    {
+                        <p class="text-gray-500 dark:text-gray-400 mt-0.5">@((MarkupString)subtitle)</p>
+                    }
+                </div>
+            }
+            <div class="px-4 py-5 sm:px-6">
+                <ErrorSummary ExplicitStatus=@status Except=@FieldsWithErrors(schema, status) class="mb-4" />
+                <SchemaFormFields @key=@data Schema=@schema Model=@data Files=@files Status=@status FieldClass=@FieldClass />
+            </div>
+            <div class="px-4 py-4 sm:px-6 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
+                @Buttons
+                <PrimaryButton type="submit" disabled=@saving>@(SubmitLabel ?? schema.SubmitLabel ?? "Submit")</PrimaryButton>
+            </div>
+        </form>
+    </SchemaModals>
+}
+</div>

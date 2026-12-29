@@ -1,0 +1,33 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Forms
+@inherits UiComponentBase
+
+<div class=@ClassNames("grid grid-cols-12 gap-4", @class)>
+@foreach (var prop in Schema.Properties.Where(x => !x.IsHidden))
+{
+    <div @key=@prop.Name class=@(prop.IsWide ? "col-span-12" : FieldClass)>
+        <SchemaInput Property=@prop Model=@Model Files=@Files Status=@Status ReadOnly=@(ReadOnlyField == prop.Name) />
+    </div>
+}
+</div>
+
+@code {
+    /// <summary>
+    /// The schema of the API to render the fields of
+    /// </summary>
+    [Parameter, EditorRequired] public ApiSchema Schema { get; set; } = default!;
+    /// <summary>
+    /// The values being edited, which are updated as the user changes them
+    /// </summary>
+    [Parameter, EditorRequired] public JsonObject Model { get; set; } = default!;
+    /// <summary>
+    /// The files that were selected for each field
+    /// </summary>
+    [Parameter] public Dictionary<string, InputFileChangeEventArgs> Files { get; set; } = new();
+    [Parameter] public ResponseStatus? Status { get; set; }
+    [Parameter] public string? ReadOnlyField { get; set; }
+    [Parameter] public string FieldClass { get; set; } = DefaultFieldClass;
+
+    public static string DefaultFieldClass { get; set; } = "col-span-12 sm:col-span-6 3xl:col-span-4";
+}

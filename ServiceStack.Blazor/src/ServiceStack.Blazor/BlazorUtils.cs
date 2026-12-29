@@ -262,6 +262,17 @@ public static class BlazorUtils
         return ret;
     }
 
+    /// <summary>
+    /// Add a file from an InputFile. Includes its size, which FilesUploadFeature needs to apply its limits
+    /// </summary>
+    public static MultipartFormDataContent AddBrowserFile(this MultipartFormDataContent content, string fieldName,
+        Microsoft.AspNetCore.Components.Forms.IBrowserFile file, long maxFileSize)
+    {
+        content.AddFile(fieldName, file.Name, file.OpenReadStream(maxFileSize), mimeType: file.ContentType);
+        content.Last().Headers.ContentDisposition!.Size = file.Size;
+        return content;
+    }
+
     public static async Task<ApiResult<AppMetadata>> ApiAppMetadataAsync(this IServiceGateway client)
     {
         client = client.StartRequest();

@@ -10,8 +10,11 @@ public class XsdTimeOnlyJsonConverter : JsonConverter<TimeOnly>
 {
     public override TimeOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        var formatted = reader.GetString()!;
-        return TimeOnly.FromTimeSpan(Text.Support.TimeSpanConverter.FromXsdDuration(formatted));
+        var value = reader.GetString();
+        var time = XsdTimeSpanJsonConverter.Parse(value);
+        return time >= TimeSpan.Zero && time < TimeSpan.FromDays(1)
+            ? TimeOnly.FromTimeSpan(time)
+            : throw new JsonException($"'{value}' is not a valid time");
     }
 
     public override void Write(Utf8JsonWriter writer, TimeOnly value, JsonSerializerOptions options)

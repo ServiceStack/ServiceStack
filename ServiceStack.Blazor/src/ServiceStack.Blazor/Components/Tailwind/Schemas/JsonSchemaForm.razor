@@ -1,0 +1,21 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@inherits UiComponentBase
+
+<div class=@(@class)>
+    @if (ShowTitle && !Wrapper && Schema.GetString("title") is { } title && !IsArray)
+    {
+        <h3 class="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">@title</h3>
+    }
+    @if (ShowTitle && Schema.GetString("description") is { } description)
+    {
+        <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">@description</p>
+    }
+    @if (Summary is { } summary)
+    {
+        <p class="mb-3 px-2 py-1.5 text-xs rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/30 text-red-800 dark:text-red-200">@summary</p>
+    }
+    <CascadingValue Value="this" IsFixed="true">
+        <JsonSchemaNode Schema=@Schema Value=@root ValueChanged="OnChanged" Bare=@(!Wrapper) />
+    </CascadingValue>
+</div>

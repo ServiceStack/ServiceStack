@@ -1,0 +1,211 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@inherits UiComponentBase
+
+@if (widget == "array")
+{
+    <div class=@PanelClass role="group" aria-labelledby=@($"{Id}-label")>
+        <div class=@ClassNames(HeaderClass, expanded ? HeaderBorderClass : null)>
+            @ToggleButton
+            <span class="text-xs text-gray-500">@items.Count</span>
+            <div class="flex-1"></div>
+            @if (!IsReadOnly && schema["items"] is JsonObject)
+            {
+                <button type="button" @onclick="AddItem" disabled=@(items.Count >= Limit("maxItems", int.MaxValue)) class=@SmallButtonClass>+ Add</button>
+            }
+        </div>
+        @if (expanded)
+        {
+            <div class="p-2 space-y-2">
+                @for (var i = 0; i < items.Count; i++)
+                {
+                    var index = i;
+                    var isFixed = i < prefixItems.Count;
+                    <div class="flex items-start gap-2">
+                        <div class="flex-1 min-w-0">
+                            <JsonSchemaNode Schema=@((isFixed ? prefixItems[i] : schema["items"]) as JsonObject ?? new()) Value=@items[i] ValueChanged="x => SetItem(index, x)"
+                                            Path=@($"{Path}[{i}]") Label=@ItemLabel(i) />
+                        </div>
+                        @if (!isFixed && !IsReadOnly)
+                        {
+                            <div class="flex items-center pt-1">
+                                <button type="button" @onclick="() => MoveItem(index, -1)" disabled=@(i == prefixItems.Count) title="Move up" class=@IconButtonClass>
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" /></svg>
+                                </button>
+                                <button type="button" @onclick="() => MoveItem(index, 1)" disabled=@(i == items.Count - 1) title="Move down" class=@IconButtonClass>
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                                </button>
+                                <button type="button" @onclick="() => RemoveItem(index)" disabled=@(items.Count <= Limit("minItems", 0)) title="Remove"
+                                        class="p-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40">@RemoveIcon</button>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (items.Count == 0)
+                {
+                    <div class="px-1 py-2 text-xs italic text-gray-500">No entries yet</div>
+                }
+                @ErrorOrHelp(false)
+            </div>
+        }
+    </div>
+}
+else if (widget == "checklist")
+{
+    <span class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</span>
+    <div class="flex flex-wrap gap-x-4 gap-y-1">
+        @foreach (var choice in itemChoices!)
+        {
+            <label @key=@choice.Key class="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+                <input type="checkbox" checked=@items.Any(x => JsonSchemas.Choice.KeyOf(x) == choice.Key) disabled=@IsReadOnly
+                       @onchange="e => ToggleChoice(choice, e.Value is true)" class=@CheckboxClass />
+                @choice.Label
+            </label>
+        }
+    </div>
+    @ErrorOrHelp(true)
+}
+else if (widget == "object")
+{
+    <div class=@(Bare ? null : PanelClass) role=@(Bare ? null : "group") aria-labelledby=@(Bare ? null : $"{Id}-label")>
+        @if (!Bare || variants != null)
+        {
+            <div class=@(Bare ? "mb-2 flex justify-end" : ClassNames(HeaderClass, expanded ? HeaderBorderClass : null))>
+                @if (!Bare)
+                {
+                    @ToggleButton
+                    <div class="flex-1"></div>
+                }
+                @if (variants != null)
+                {
+                    <select value=@variant @onchange="e => SetVariant(e.Value.ConvertTo<int>())" disabled=@IsReadOnly
+                            class="text-xs rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white py-0.5">
+                        @for (var i = 0; i < variants.Count; i++)
+                        {
+                            <option value=@i>@(JsonSchemas.Resolve(variants[i], Root).GetString("title") ?? $"Option {i + 1}")</option>
+                        }
+                    </select>
+                }
+            </div>
+        }
+        @if (expanded || Bare)
+        {
+            <div class=@ClassNames("grid grid-cols-1 md:grid-cols-2 gap-2", Bare ? null : "p-2")>
+                @foreach (var prop in Properties)
+                {
+                    <div @key=@prop.Key class=@(prop.Wide ? "md:col-span-2" : null)>
+                        <div class="flex items-start gap-1">
+                            <div class="flex-1 min-w-0">
+                                <JsonSchemaNode Schema=@prop.Schema Value=@prop.Value ValueChanged="x => SetProperty(prop.Key, x)"
+                                                Path=@(Path == "" ? prop.Key : $"{Path}.{prop.Key}") Label=@prop.Label Required=@prop.Required />
+                            </div>
+                            @if (prop.Removable && !IsReadOnly)
+                            {
+                                <button type="button" @onclick="() => RemoveProperty(prop.Key)" title=@($"Remove {prop.Key}")
+                                        class="mt-4 p-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-400">@RemoveIcon</button>
+                            }
+                        </div>
+                    </div>
+                }
+                @if (AllowsNewProperties && !IsReadOnly)
+                {
+                    <div class="md:col-span-2 flex items-center gap-2">
+                        <input type="text" @bind="newProperty" @bind:event="oninput" placeholder="New property" aria-label="New property"
+                               class="px-2 py-1 text-xs rounded-md shadow-sm border-gray-300 dark:border-gray-600 dark:text-white dark:bg-gray-900" />
+                        <button type="button" @onclick="AddProperty" disabled=@(newProperty.Trim() == "") class=@SmallButtonClass>Add</button>
+                    </div>
+                }
+                @ErrorOrHelp(false)
+            </div>
+        }
+    </div>
+}
+else if (widget == "checkbox")
+{
+    <label class="inline-flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+        <input type="checkbox" id=@Id checked=@(Value.ToText() == "true") disabled=@IsReadOnly @onchange="e => SetValue(e.Value is true)" class=@CheckboxClass />
+        @HeadingText
+    </label>
+    @ErrorOrHelp(true)
+}
+else if (widget == "radio")
+{
+    <span class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</span>
+    <div class="flex flex-wrap gap-x-4 gap-y-1">
+        @foreach (var choice in choices)
+        {
+            <label @key=@choice.Key class="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+                <input type="radio" name=@Id value=@choice.Key checked=@(JsonSchemas.Choice.KeyOf(Value) == choice.Key) disabled=@IsReadOnly
+                       @onchange="_ => SetValue(choice.Value.Clone())" class="border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500" />
+                @choice.Label
+            </label>
+        }
+    </div>
+    @ErrorOrHelp(true)
+}
+else if (widget != "hidden")
+{
+    @if (Heading != "")
+    {
+        <label for=@Id class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</label>
+    }
+    @if (widget == "select")
+    {
+        <select id=@Id value=@JsonSchemas.Choice.KeyOf(Value) disabled=@(IsReadOnly || schema.ContainsKey("const")) @onchange="e => SetChoice(e.Value.ConvertTo<string>())" class=@InputCls>
+            @if (JsonSchemas.IsNullable(schema) || choices.All(x => x.Key != JsonSchemas.Choice.KeyOf(Value)))
+            {
+                <option value="null"></option>
+            }
+            @foreach (var choice in choices)
+            {
+                <option @key=@choice.Key value=@choice.Key>@choice.Label</option>
+            }
+        </select>
+    }
+    else if (widget == "textarea")
+    {
+        <textarea id=@Id value=@Text disabled=@IsReadOnly rows="3" maxlength=@schema.GetString("maxLength") @onchange="e => SetText(e.Value)" class=@InputCls></textarea>
+    }
+    else
+    {
+        <input id=@Id type=@InputType value=@Text disabled=@IsReadOnly placeholder=@schema.GetString("placeholder")
+               min=@schema.GetString("minimum") max=@schema.GetString("maximum") step=@(widget != "number" ? null : JsonSchemas.TypeOf(schema) == "integer" ? "1" : schema.GetString("multipleOf") ?? "any")
+               minlength=@schema.GetString("minLength") maxlength=@schema.GetString("maxLength") pattern=@schema.GetString("pattern")
+               @onchange="e => SetText(e.Value)" class=@InputCls />
+    }
+    @ErrorOrHelp(true)
+}
+
+@code {
+    static string PanelClass = "rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden";
+    static string HeaderClass = "flex items-center gap-2 px-2 py-1.5 bg-gray-50 dark:bg-gray-800/50";
+    static string HeaderBorderClass = "border-b border-gray-200 dark:border-gray-700";
+    static string SmallButtonClass = "px-2 py-0.5 text-xs rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40";
+    static string IconButtonClass = "p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40";
+    static string CheckboxClass = "rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500";
+    static string InputClass = "block w-full sm:text-sm rounded-md shadow-sm dark:text-white dark:bg-gray-900 disabled:bg-slate-50 dark:disabled:bg-slate-900 disabled:text-slate-500";
+    static string InputValidClass = "border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500";
+    static string InputErrorClass = "border-red-500 text-red-900 dark:text-red-200 focus:border-red-500 focus:ring-red-500";
+
+    string InputCls => ClassNames(InputClass, Error != null ? InputErrorClass : InputValidClass);
+
+    RenderFragment HeadingText => @<text>@Heading@if (Required){<span class="text-red-500">*</span>}</text>;
+
+    RenderFragment RemoveIcon => @<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>;
+
+    RenderFragment ToggleButton => @<button type="button" @onclick="Toggle" id=@($"{Id}-label") aria-expanded=@(expanded ? "true" : "false") class="flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">
+        <svg xmlns="http://www.w3.org/2000/svg" class=@ClassNames("size-3 transition-transform flex-shrink-0", expanded ? null : "-rotate-90") fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+        @HeadingText
+    </button>;
+
+    RenderFragment ErrorOrHelp(bool help) => @<text>
+        @if (Error is { } error)
+        {
+            <p class="mt-1 md:col-span-2 text-xs text-red-600 dark:text-red-400">@error</p>
+        }
+        else if (help && schema.GetString("description") is { } description && Path != "")
+        {
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">@description</p>
+        }
+    </text>;
+}

@@ -17,7 +17,7 @@ public partial class FilterColumn<Model> : UiComponentBase
 
     List<string> selectedEnums = new List<string>();
 
-    string? newFilterValueType => Column.GetFilterRule(NewFilter.Value)?.ValueType;
+    string? newFilterValueType => Column.GetFilterRule(NewFilter.Query)?.ValueType;
 
     void selectedEnumsChanged(string enumValue, bool isChecked)
     {
@@ -75,7 +75,7 @@ public partial class FilterColumn<Model> : UiComponentBase
         }
         else
         {
-            if (!string.IsNullOrEmpty(NewFilter.Value))
+            if (!string.IsNullOrEmpty(NewFilter.Value) || newFilterValueType == "none")
             {
                 addFilter();
             }

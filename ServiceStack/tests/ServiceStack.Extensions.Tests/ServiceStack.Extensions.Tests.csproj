@@ -31,6 +31,7 @@
         <ProjectReference Include="..\..\src\ServiceStack.Kestrel\ServiceStack.Kestrel.csproj" />
         <ProjectReference Include="..\..\src\ServiceStack.Extensions\ServiceStack.Extensions.csproj" />
         <ProjectReference Include="..\..\src\ServiceStack.GrpcClient\ServiceStack.GrpcClient.csproj" />
+        <ProjectReference Include="..\..\..\ServiceStack.Blazor\src\ServiceStack.Blazor\ServiceStack.Blazor.csproj" />
     </ItemGroup>
 
     <ItemGroup>

@@ -1,4 +1,573 @@
 @namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+@if (Property.IsLookup)
+{
+<SchemaLookup Property=@Property Model=@Model Status=@Status Label=@Label Help=@Help />
+}
+else if (Property.IsFile)
+{
+<FileInput Id=@Property.Name Status=@Status Label=@Label Help=@Help Multiple=@Property.Multiple Accept=@Property.Accept
+LabelClass=@Property.LabelCss Value=@(Property.Multiple ? null : Text) Files=@uploadedFiles
+OnInput="e => Files[Property.Name] = e" />
+}
+else if (Property.IsComplex)
+{
+@* arrays have their own heading *@
+@if (Property.Type != "array")
+{
+<label class=@ClassNames(TextInput.LabelClasses, "mb-1", Property.LabelCss)>@Label</label>
+}
+<JsonSchemaForm Schema=@Property.Json Value=@complexValue ValueChanged="OnComplexChanged" Status=@complexStatus ShowTitle=@(Property.Type == "array") ReadOnly=@IsReadOnly />
+@if (Help != "")
+{
+<p class="mt-2 text-sm text-gray-500">@Help</p>
+}
+}
+else if (Property.Widget == Html.Input.Types.Tag || (Property.Type == "array" && Property.Items?["enum"] == null))
+{
+<TagInput Id=@Property.Name Status=@Status Label=@Label Help=@Help LabelClass=@Property.LabelCss @bind-Value="Tags" />
+}
+else if (Property.Type == "array")
+{
+<JsonSchemaForm Schema=@Property.Json Value=@complexValue ValueChanged="OnComplexChanged" Status=@complexStatus ReadOnly=@IsReadOnly />
+}
+else if (entries.Count > 0)
+{
+<SelectInput Id=@Property.Name Status=@Status Label=@Label LabelClass=@Property.LabelCss Entries=@SelectEntries @bind-Value="Text" @attributes="Attributes" />
+@if (Help != "")
+{
+<p class="mt-2 text-sm text-gray-500">@Help</p>
+}
+}
+else if (Property.Type == "boolean")
+{
+<CheckboxInput Id=@Property.Name Status=@Status Label=@Label Help=@Help LabelClass=@Property.LabelCss class=@Property.InputCss @bind-Value="Checked" @attributes="Attributes" />
+}
+else
+{
+<TextInput Id=@Property.Name Status=@Status Label=@Label Help=@Help type=@InputType placeholder=@(Property.Placeholder ?? "")
+LabelClass=@Property.LabelCss class=@Property.InputCss @bind-Value="Text" @attributes="Attributes" />
+}
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@inherits UiComponentBase
+@if (widget == "array")
+{
+<div class=@PanelClass role="group" aria-labelledby=@($"{Id}-label")>
+<div class=@ClassNames(HeaderClass, expanded ? HeaderBorderClass : null)>
+@ToggleButton
+<span class="text-xs text-gray-500">@items.Count</span>
+<div class="flex-1"></div>
+@if (!IsReadOnly && schema["items"] is JsonObject)
+{
+<button type="button" @onclick="AddItem" disabled=@(items.Count >= Limit("maxItems", int.MaxValue)) class=@SmallButtonClass>+ Add</button>
+}
+</div>
+@if (expanded)
+{
+<div class="p-2 space-y-2">
+@for (var i = 0; i < items.Count; i++)
+{
+var index = i;
+var isFixed = i < prefixItems.Count;
+<div class="flex items-start gap-2">
+<div class="flex-1 min-w-0">
+<JsonSchemaNode Schema=@((isFixed ? prefixItems[i] : schema["items"]) as JsonObject ?? new()) Value=@items[i] ValueChanged="x => SetItem(index, x)"
+Path=@($"{Path}[{i}]") Label=@ItemLabel(i) />
+</div>
+@if (!isFixed && !IsReadOnly)
+{
+<div class="flex items-center pt-1">
+<button type="button" @onclick="() => MoveItem(index, -1)" disabled=@(i == prefixItems.Count) title="Move up" class=@IconButtonClass>
+<svg xmlns="http://www.w3.org/2000/svg" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" /></svg>
+</button>
+<button type="button" @onclick="() => MoveItem(index, 1)" disabled=@(i == items.Count - 1) title="Move down" class=@IconButtonClass>
+<svg xmlns="http://www.w3.org/2000/svg" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+</button>
+<button type="button" @onclick="() => RemoveItem(index)" disabled=@(items.Count <= Limit("minItems", 0)) title="Remove"
+class="p-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40">@RemoveIcon</button>
+</div>
+}
+</div>
+}
+@if (items.Count == 0)
+{
+<div class="px-1 py-2 text-xs italic text-gray-500">No entries yet</div>
+}
+@ErrorOrHelp(false)
+</div>
+}
+</div>
+}
+else if (widget == "checklist")
+{
+<span class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</span>
+<div class="flex flex-wrap gap-x-4 gap-y-1">
+@foreach (var choice in itemChoices!)
+{
+<label @key=@choice.Key class="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+<input type="checkbox" checked=@items.Any(x => JsonSchemas.Choice.KeyOf(x) == choice.Key) disabled=@IsReadOnly
+@onchange="e => ToggleChoice(choice, e.Value is true)" class=@CheckboxClass />
+@choice.Label
+</label>
+}
+</div>
+@ErrorOrHelp(true)
+}
+else if (widget == "object")
+{
+<div class=@(Bare ? null : PanelClass) role=@(Bare ? null : "group") aria-labelledby=@(Bare ? null : $"{Id}-label")>
+@if (!Bare || variants != null)
+{
+<div class=@(Bare ? "mb-2 flex justify-end" : ClassNames(HeaderClass, expanded ? HeaderBorderClass : null))>
+@if (!Bare)
+{
+@ToggleButton
+<div class="flex-1"></div>
+}
+@if (variants != null)
+{
+<select value=@variant @onchange="e => SetVariant(e.Value.ConvertTo<int>())" disabled=@IsReadOnly
+class="text-xs rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white py-0.5">
+@for (var i = 0; i < variants.Count; i++)
+{
+<option value=@i>@(JsonSchemas.Resolve(variants[i], Root).GetString("title") ?? $"Option {i + 1}")</option>
+}
+</select>
+}
+</div>
+}
+@if (expanded || Bare)
+{
+<div class=@ClassNames("grid grid-cols-1 md:grid-cols-2 gap-2", Bare ? null : "p-2")>
+@foreach (var prop in Properties)
+{
+<div @key=@prop.Key class=@(prop.Wide ? "md:col-span-2" : null)>
+<div class="flex items-start gap-1">
+<div class="flex-1 min-w-0">
+<JsonSchemaNode Schema=@prop.Schema Value=@prop.Value ValueChanged="x => SetProperty(prop.Key, x)"
+Path=@(Path == "" ? prop.Key : $"{Path}.{prop.Key}") Label=@prop.Label Required=@prop.Required />
+</div>
+@if (prop.Removable && !IsReadOnly)
+{
+<button type="button" @onclick="() => RemoveProperty(prop.Key)" title=@($"Remove {prop.Key}")
+class="mt-4 p-1 rounded text-gray-400 hover:text-red-600 dark:hover:text-red-400">@RemoveIcon</button>
+}
+</div>
+</div>
+}
+@if (AllowsNewProperties && !IsReadOnly)
+{
+<div class="md:col-span-2 flex items-center gap-2">
+<input type="text" @bind="newProperty" @bind:event="oninput" placeholder="New property" aria-label="New property"
+class="px-2 py-1 text-xs rounded-md shadow-sm border-gray-300 dark:border-gray-600 dark:text-white dark:bg-gray-900" />
+<button type="button" @onclick="AddProperty" disabled=@(newProperty.Trim() == "") class=@SmallButtonClass>Add</button>
+</div>
+}
+@ErrorOrHelp(false)
+</div>
+}
+</div>
+}
+else if (widget == "checkbox")
+{
+<label class="inline-flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300">
+<input type="checkbox" id=@Id checked=@(Value.ToText() == "true") disabled=@IsReadOnly @onchange="e => SetValue(e.Value is true)" class=@CheckboxClass />
+@HeadingText
+</label>
+@ErrorOrHelp(true)
+}
+else if (widget == "radio")
+{
+<span class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</span>
+<div class="flex flex-wrap gap-x-4 gap-y-1">
+@foreach (var choice in choices)
+{
+<label @key=@choice.Key class="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+<input type="radio" name=@Id value=@choice.Key checked=@(JsonSchemas.Choice.KeyOf(Value) == choice.Key) disabled=@IsReadOnly
+@onchange="_ => SetValue(choice.Value.Clone())" class="border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500" />
+@choice.Label
+</label>
+}
+</div>
+@ErrorOrHelp(true)
+}
+else if (widget != "hidden")
+{
+@if (Heading != "")
+{
+<label for=@Id class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">@HeadingText</label>
+}
+@if (widget == "select")
+{
+<select id=@Id value=@JsonSchemas.Choice.KeyOf(Value) disabled=@(IsReadOnly || schema.ContainsKey("const")) @onchange="e => SetChoice(e.Value.ConvertTo<string>())" class=@InputCls>
+@if (JsonSchemas.IsNullable(schema) || choices.All(x => x.Key != JsonSchemas.Choice.KeyOf(Value)))
+{
+<option value="null"></option>
+}
+@foreach (var choice in choices)
+{
+<option @key=@choice.Key value=@choice.Key>@choice.Label</option>
+}
+</select>
+}
+else if (widget == "textarea")
+{
+<textarea id=@Id value=@Text disabled=@IsReadOnly rows="3" maxlength=@schema.GetString("maxLength") @onchange="e => SetText(e.Value)" class=@InputCls></textarea>
+}
+else
+{
+<input id=@Id type=@InputType value=@Text disabled=@IsReadOnly placeholder=@schema.GetString("placeholder")
+min=@schema.GetString("minimum") max=@schema.GetString("maximum") step=@(widget != "number" ? null : JsonSchemas.TypeOf(schema) == "integer" ? "1" : schema.GetString("multipleOf") ?? "any")
+minlength=@schema.GetString("minLength") maxlength=@schema.GetString("maxLength") pattern=@schema.GetString("pattern")
+@onchange="e => SetText(e.Value)" class=@InputCls />
+}
+@ErrorOrHelp(true)
+}
+@code {
+static string PanelClass = "rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden";
+static string HeaderClass = "flex items-center gap-2 px-2 py-1.5 bg-gray-50 dark:bg-gray-800/50";
+static string HeaderBorderClass = "border-b border-gray-200 dark:border-gray-700";
+static string SmallButtonClass = "px-2 py-0.5 text-xs rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40";
+static string IconButtonClass = "p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40";
+static string CheckboxClass = "rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500";
+static string InputClass = "block w-full sm:text-sm rounded-md shadow-sm dark:text-white dark:bg-gray-900 disabled:bg-slate-50 dark:disabled:bg-slate-900 disabled:text-slate-500";
+static string InputValidClass = "border-gray-300 dark:border-gray-600 focus:border-indigo-500 focus:ring-indigo-500";
+static string InputErrorClass = "border-red-500 text-red-900 dark:text-red-200 focus:border-red-500 focus:ring-red-500";
+string InputCls => ClassNames(InputClass, Error != null ? InputErrorClass : InputValidClass);
+RenderFragment HeadingText => @<text>@Heading@if (Required){<span class="text-red-500">*</span>}</text>;
+RenderFragment RemoveIcon => @<svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>;
+RenderFragment ToggleButton => @<button type="button" @onclick="Toggle" id=@($"{Id}-label") aria-expanded=@(expanded ? "true" : "false") class="flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">
+<svg xmlns="http://www.w3.org/2000/svg" class=@ClassNames("size-3 transition-transform flex-shrink-0", expanded ? null : "-rotate-90") fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+@HeadingText
+</button>;
+RenderFragment ErrorOrHelp(bool help) => @<text>
+@if (Error is { } error)
+{
+<p class="mt-1 md:col-span-2 text-xs text-red-600 dark:text-red-400">@error</p>
+}
+else if (help && schema.GetString("description") is { } description && Path != "")
+{
+<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">@description</p>
+}
+</text>;
+}
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using Microsoft.AspNetCore.Components.Web
+@typeparam Model
+<SchemaResults Model="Model" Schema=@Schema QueryType=@QueryType SelectedColumns=@SelectedColumns ShowPreferences="false"
+PrefsKey=@($"auto:prefs:{Schema.Name}:lookup") RowSelected="row => Selected(row!)" FiltersTopLeftResolver="TopLeft" />
+@code {
+[Parameter, EditorRequired] public AutoSchema Schema { get; set; } = default!;
+[Parameter, EditorRequired] public Type QueryType { get; set; } = default!;
+[Parameter, EditorRequired] public Func<object, Task> Selected { get; set; } = default!;
+[Parameter] public List<string>? SelectedColumns { get; set; }
+// Popups inside a dialog are positioned from the dialog, not the page
+static DOMRect TopLeft(MouseEventArgs e) => new() { X = Math.Max(Math.Floor(e.ClientX), 340), Y = 110 };
+}
+@namespace ServiceStack.Blazor.Components.Tailwind
+@typeparam Model
+@inherits SchemaComponentBase
+@implements IDisposable
+<div class=@(@class)>
+@if (error != null)
+{
+<ErrorSummary ExplicitStatus=@error />
+}
+else if (schema == null || queryType == null)
+{
+<Loading class="p-4 text-xl text-gray-500 dark:text-gray-400" ImageClass="w-5 h-5" />
+}
+else
+{
+<SchemaModals>
+<SchemaResults @key=@schema @ref="results" Model="Model" Schema=@schema QueryType=@queryType Query=@query QueryChanged="OnQueryChanged"
+Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns UserTimeZone=@TimeZone
+RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, OnRowSelected) : default)>
+<Toolbar>
+@if (schema.Create != null)
+{
+<PrimaryButton @onclick="() => Navigate((New, 1), (Edit, null))">@(schema.Create.SubmitLabel ?? "New")</PrimaryButton>
+}
+@ToolbarButtons
+</Toolbar>
+</SchemaResults>
+@if (form is { } f)
+{
+<ModalDialog @key=@f Id="autoForm" Show="true" Close="CloseForm" SizeClass=@ModalSizeClass>
+<form @onsubmit="SubmitAsync">
+<div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@f.Schema.Title</h3>
+@if (f.Schema.Subtitle is { } subtitle)
+{
+<p class="text-gray-500 dark:text-gray-400 mt-0.5">@((MarkupString)subtitle)</p>
+}
+</div>
+<div class="px-6 py-5 max-h-[60vh] overflow-y-auto">
+<ErrorSummary ExplicitStatus=@f.Status Except=@FieldsWithErrors(f.Schema, f.Status) class="mb-4" />
+<SchemaFormFields Schema=@f.Schema Model=@f.Data Files=@f.Files Status=@f.Status FieldClass=@FieldClass
+ReadOnlyField=@(f.IsNew ? null : schema.PrimaryKey) />
+</div>
+<div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex items-center gap-2">
+@if (!f.IsNew && schema.Delete != null)
+{
+<ConfirmDelete OnDelete="DeleteAsync">@(schema.Delete.SubmitLabel ?? "Delete")</ConfirmDelete>
+}
+<span class="flex-1"></span>
+<SecondaryButton @onclick="CloseForm">Cancel</SecondaryButton>
+<PrimaryButton type="submit" disabled=@saving>@(f.Schema.SubmitLabel ?? "Submit")</PrimaryButton>
+</div>
+</form>
+</ModalDialog>
+}
+</SchemaModals>
+}
+</div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@using Microsoft.AspNetCore.Components.Forms
+@inherits UiComponentBase
+<div class=@ClassNames("grid grid-cols-12 gap-4", @class)>
+@foreach (var prop in Schema.Properties.Where(x => !x.IsHidden))
+{
+<div @key=@prop.Name class=@(prop.IsWide ? "col-span-12" : FieldClass)>
+<SchemaInput Property=@prop Model=@Model Files=@Files Status=@Status ReadOnly=@(ReadOnlyField == prop.Name) />
+</div>
+}
+</div>
+@code {
+/// <summary>
+/// The schema of the API to render the fields of
+/// </summary>
+[Parameter, EditorRequired] public ApiSchema Schema { get; set; } = default!;
+/// <summary>
+/// The values being edited, which are updated as the user changes them
+/// </summary>
+[Parameter, EditorRequired] public JsonObject Model { get; set; } = default!;
+/// <summary>
+/// The files that were selected for each field
+/// </summary>
+[Parameter] public Dictionary<string, InputFileChangeEventArgs> Files { get; set; } = new();
+[Parameter] public ResponseStatus? Status { get; set; }
+[Parameter] public string? ReadOnlyField { get; set; }
+[Parameter] public string FieldClass { get; set; } = DefaultFieldClass;
+public static string DefaultFieldClass { get; set; } = "col-span-12 sm:col-span-6 3xl:col-span-4";
+}
+@namespace ServiceStack.Blazor.Components.Tailwind
+@typeparam Model
+@inherits SchemaComponentBase
+<div class=@(@class)>
+<div class="flex flex-wrap items-center gap-3 mb-3 min-h-9">
+<div class="flex items-center">
+@if (ShowPreferences)
+{
+<button type="button" class=@ButtonClass(true) title="Query Preferences" @onclick="() => showPrefs = true">
+<svg class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 3H3.6a.6.6 0 0 0-.6.6v16.8a.6.6 0 0 0 .6.6H9M9 3v18M9 3h6M9 21h6m0-18h5.4a.6.6 0 0 1 .6.6v16.8a.6.6 0 0 1-.6.6H15m0-18v18" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
+</button>
+}
+<button type="button" class=@ButtonClass(canPrev) title="First page" disabled=@(!canPrev) @onclick="() => SkipTo(0)">
+<svg class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M18.41 16.59L13.82 12l4.59-4.59L17 6l-6 6l6 6zM6 6h2v12H6z" fill="currentColor" /></svg>
+</button>
+<button type="button" class=@ButtonClass(canPrev) title="Previous page" disabled=@(!canPrev) @onclick="() => SkipTo(Query.Skip - take)">
+<svg class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6l6 6l1.41-1.41L10.83 12z" fill="currentColor" /></svg>
+</button>
+<button type="button" class=@ButtonClass(canNext) title="Next page" disabled=@(!canNext) @onclick="() => SkipTo(Query.Skip + take)">
+<svg class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 6L8.59 7.41L13.17 12l-4.58 4.59L10 18l6-6z" fill="currentColor" /></svg>
+</button>
+<button type="button" class=@ButtonClass(canNext) title="Last page" disabled=@(!canNext) @onclick="() => SkipTo((total - 1) / take * take)">
+<svg class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5.59 7.41L10.18 12l-4.59 4.59L7 18l6-6l-6-6zM16 6h2v12h-2z" fill="currentColor" /></svg>
+</button>
+</div>
+@if (Rows.Count > 0)
+{
+<span class="text-sm text-gray-700 dark:text-gray-300">@(Query.Skip + 1) - @(Query.Skip + Rows.Count) of @total</span>
+}
+@if (Query.Filters.Count > 0)
+{
+<div class="flex flex-wrap items-center gap-2">
+@foreach (var (key, value) in Query.Filters)
+{
+var (column, rule) = SchemaQuery.Describe(key, columnNames, FilterDefinitions) ?? (key, "=");
+<span @key=@key class="inline-flex items-center gap-1 rounded-full pl-2.5 pr-1 py-0.5 text-xs bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+@TitleOf(column) @rule @(IsValueless(rule) ? "" : value)
+<button type="button" @onclick="() => RemoveFilter(key)" title=@($"Remove {TitleOf(column)} filter") class="rounded-full p-0.5 hover:bg-indigo-200 dark:hover:bg-indigo-800">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+</button>
+</span>
+}
+<button type="button" @onclick="ClearFilters" class="text-xs text-gray-500 dark:text-gray-400 hover:underline">Clear all</button>
+</div>
+}
+<span class="flex-1"></span>
+@Toolbar
+</div>
+@if (error != null)
+{
+<ErrorSummary ExplicitStatus=@error class="mb-4" />
+}
+<DataGrid @ref="grid" Model="Model" Items=@Rows AllowFiltering="true" AllowSelection=@RowSelected.HasDelegate RowSelected="OnRowSelected"
+ColumnSettings="GetSettings" ColumnSettingsChanged="OnSettingsChanged" FilterDefinitions=@FilterDefinitions
+ValueFormatter="FormatValue" SelectedColumns=@prefs.SelectedColumns FiltersTopLeftResolver=@FiltersTopLeftResolver>
+@if (Columns != null)
+{
+@Columns
+}
+else
+{
+@foreach (var name in columnNames)
+{
+<Column Model="Model" FieldName=@name Title=@TitleOf(name) />
+}
+}
+</DataGrid>
+@if (loaded && Rows.Count == 0 && error == null)
+{
+<div class="py-8 text-center text-xs text-gray-500 dark:text-gray-400">No results</div>
+}
+@if (showPrefs)
+{
+<QueryPrefs Show="true" Columns=@PrefsColumns Prefs=@prefs Done="() => showPrefs = false" Save="SavePrefs" />
+}
+</div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using System.Text.Json.Nodes
+@inherits UiComponentBase
+<div class=@(@class)>
+@if (ShowTitle && !Wrapper && Schema.GetString("title") is { } title && !IsArray)
+{
+<h3 class="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">@title</h3>
+}
+@if (ShowTitle && Schema.GetString("description") is { } description)
+{
+<p class="mb-3 text-xs text-gray-500 dark:text-gray-400">@description</p>
+}
+@if (Summary is { } summary)
+{
+<p class="mb-3 px-2 py-1.5 text-xs rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/30 text-red-800 dark:text-red-200">@summary</p>
+}
+<CascadingValue Value="this" IsFixed="true">
+<JsonSchemaNode Schema=@Schema Value=@root ValueChanged="OnChanged" Bare=@(!Wrapper) />
+</CascadingValue>
+</div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits SchemaComponentBase
+<div class=@ClassNames("lookup-field", @class)>
+<div class="flex justify-between">
+<label for=@Property.Name class=@ClassNames(TextInput.LabelClasses, Property.LabelCss)>@(Label ?? Property.Title)</label>
+@if (value != "" && !Property.ReadOnly)
+{
+<div class="flex items-center">
+<span class="text-sm text-gray-500 dark:text-gray-400 pr-1">@value</span>
+<button type="button" @onclick="Clear" title="clear" class="mr-1 rounded-md text-gray-400 hover:text-gray-500 dark:hover:text-gray-400">
+<span class="sr-only">Clear</span>
+<svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+</button>
+</div>
+}
+</div>
+<div class="mt-1 relative">
+<button type="button" id=@Property.Name @onclick="Open" disabled=@Property.ReadOnly
+class="lookup flex relative w-full bg-white dark:bg-black border border-gray-300 dark:border-gray-700 rounded-md shadow-sm pl-3 pr-10 py-2 text-left focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+<span class="w-full inline-flex truncate text-blue-700 dark:text-blue-300">
+@if (Property.RefIcon is { } icon)
+{
+<Icon Image=@icon Class="w-5 h-5 mr-1" />
+}
+<span>@(label ?? (value != "" ? value : $"Select {Property.Ref!.Model}"))</span>
+</span>
+<span class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none">
+<svg class="h-5 w-5 text-gray-400" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 01.707.293l3 3a1 1 0 01-1.414 1.414L10 5.414 7.707 7.707a1 1 0 01-1.414-1.414l3-3A1 1 0 0110 3zm-3.707 9.293a1 1 0 011.414 0L10 14.586l2.293-2.293a1 1 0 011.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+</span>
+</button>
+</div>
+@if ((Status.FieldErrorMessage(Property.Name) ?? loadError) is { } error)
+{
+<p class=@TextInput.ErrorClasses>@error</p>
+}
+else if (!string.IsNullOrEmpty(Help))
+{
+<p class="mt-2 text-sm text-gray-500">@Help</p>
+}
+</div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@typeparam Request
+@typeparam Response
+@inherits SchemaComponentBase
+<div class=@(@class)>
+@if (loadError != null)
+{
+<ErrorSummary ExplicitStatus=@loadError />
+}
+else if (schema == null)
+{
+<Loading class="p-4 text-xl text-gray-500 dark:text-gray-400" ImageClass="w-5 h-5" />
+}
+else if (!CanAccess(schema.OperationType))
+{
+<Alert HtmlMessage=@(InvalidAccessMessage(schema.OperationType) ?? "You need to be signed in") />
+}
+else
+{
+<SchemaModals>
+<form @onsubmit="SubmitAsync" class=@FormClass>
+@if (ShowTitle)
+{
+<div class="px-4 py-4 sm:px-6 border-b border-gray-200 dark:border-gray-700">
+<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@(Title ?? schema.Title)</h3>
+@if (schema.Subtitle is { } subtitle)
+{
+<p class="text-gray-500 dark:text-gray-400 mt-0.5">@((MarkupString)subtitle)</p>
+}
+</div>
+}
+<div class="px-4 py-5 sm:px-6">
+<ErrorSummary ExplicitStatus=@status Except=@FieldsWithErrors(schema, status) class="mb-4" />
+<SchemaFormFields @key=@data Schema=@schema Model=@data Files=@files Status=@status FieldClass=@FieldClass />
+</div>
+<div class="px-4 py-4 sm:px-6 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
+@Buttons
+<PrimaryButton type="submit" disabled=@saving>@(SubmitLabel ?? schema.SubmitLabel ?? "Submit")</PrimaryButton>
+</div>
+</form>
+</SchemaModals>
+}
+</div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+<CascadingValue Value="this" IsFixed="true">
+@ChildContent
+</CascadingValue>
+@if (content != null)
+{
+<ModalDialog Id="schema-lookup" Show="true" Close="Close" SizeClass="sm:max-w-6xl sm:w-full">
+<div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+<h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@title</h3>
+</div>
+<div class="px-6 py-4 max-h-[70vh] min-h-[24rem] overflow-y-auto">
+@content
+</div>
+</ModalDialog>
+}
+@code {
+[Parameter] public RenderFragment? ChildContent { get; set; }
+string? title;
+RenderFragment? content;
+/// <summary>
+/// Show a dialog that's not inside the form that opened it, whose size it would be limited to
+/// </summary>
+public void Open(string title, RenderFragment content)
+{
+this.title = title;
+this.content = content;
+StateHasChanged();
+}
+public void Close()
+{
+content = null;
+StateHasChanged();
+}
+}
+@namespace ServiceStack.Blazor.Components.Tailwind
 @typeparam Model
 @inherits UiComponentBase
 <div class=@Class>
@@ -719,7 +1288,7 @@ else if (CreateForm != null)
 }
 else if (Apis!.Create != null)
 {
-<AutoCreateForm @ref="AutoCreateForm" Model="Model" ApiType="Apis!.Create" Done="OnNewDone" Save="OnNewSave" />
+<AutoCreateForm @ref="AutoCreateForm" Model="Model" ApiType="Apis!.Create" Done="OnNewDone" Save="OnNewSaveAsync" />
 }
 }
 else if (EditModel != null)
@@ -734,7 +1303,7 @@ else if (EditForm != null)
 }
 else if (Apis!.Patch != null || Apis!.Update != null)
 {
-<AutoEditForm @ref="AutoEditForm" Model="Model" Edit="EditModel" ApiType="Apis!.Patch ?? Apis!.Update" DeleteApiType="Apis!.Delete" Done="OnEditDone" Save="OnEditSave" Delete="OnEditSave" />
+<AutoEditForm @ref="AutoEditForm" Model="Model" Edit="EditModel" ApiType="Apis!.Patch ?? Apis!.Update" DeleteApiType="Apis!.Delete" Done="OnEditDone" Save="OnEditSaveAsync" Delete="OnEditDeleteAsync" />
 }
 }
 </CascadingValue>
@@ -1982,6 +2551,1076 @@ else
 }
 @code {
 public static string LabelClasses { get; set; } = "flex justify-center w-full h-32 px-4 transition border-2 border-gray-300 border-dashed rounded-md appearance-none cursor-pointer hover:border-gray-400 focus:outline-none";
+}
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// Renders the Input for a property in a schema
+/// </summary>
+public partial class SchemaInput : UiComponentBase
+{
+[Parameter, EditorRequired] public SchemaProperty Property { get; set; } = default!;
+/// <summary>
+/// The values being edited, which are updated as the user changes them
+/// </summary>
+[Parameter, EditorRequired] public JsonObject Model { get; set; } = default!;
+[Parameter] public Dictionary<string, InputFileChangeEventArgs> Files { get; set; } = new();
+[Parameter] public ResponseStatus? Status { get; set; }
+[Parameter] public bool ReadOnly { get; set; }
+string Label => Property.Title + (Property.Required ? " *" : "");
+string Help => Property.Help ?? "";
+bool IsReadOnly => ReadOnly || Property.ReadOnly;
+List<KeyValuePair<string, string>> entries = new();
+List<UploadedFile>? uploadedFiles;
+JsonNode? complexValue;
+ResponseStatus? complexStatus;
+protected override void OnParametersSet()
+{
+base.OnParametersSet();
+entries = Property.Entries;
+uploadedFiles = Property.IsFile && Property.Multiple && Model[Property.Name] is JsonArray files
+? files.Deserialize<List<UploadedFile>>(SchemaJson.Options)
+: null;
+if (Property.IsComplex || Property.Type == "array")
+{
+// Edits a copy, as opening the form adds empty values that shouldn't be saved unless the user changes it
+complexValue = Model[Property.Name].Clone();
+var errors = Status?.Errors?
+.Where(x => x.FieldName?.StartsWith(Property.Name, StringComparison.OrdinalIgnoreCase) == true)
+.Select(x => new ResponseError { ErrorCode = x.ErrorCode, FieldName = x.FieldName[Property.Name.Length..].TrimStart('.'), Message = x.Message })
+.ToList();
+complexStatus = errors?.Count > 0 ? new ResponseStatus { Errors = errors } : null;
+}
+}
+void OnComplexChanged(JsonNode? value)
+{
+complexValue = value;
+Model[Property.Name] = value.Clone();
+}
+// An empty value is needed to not choose anything
+KeyValuePair<string, string>[] SelectEntries => Property.Required && Text != ""
+? entries.ToArray()
+: new[] { KeyValuePair.Create("", "") }.Concat(entries).ToArray();
+string InputType => Property switch
+{
+{ IsNumber: true } => Html.Input.Types.Number,
+{ IsTextarea: true } => Html.Input.Types.Textarea,
+{ IsDateTime: true } => Html.Input.Types.DatetimeLocal,
+{ Format: "date" } => Html.Input.Types.Date,
+{ Format: "time" } => Html.Input.Types.Time,
+{ Format: "email" } => Html.Input.Types.Email,
+{ Format: "uri" } => Html.Input.Types.Url,
+{ Widget: "password" or "color" or "tel" or "search" or "month" or "week" or "range" } => Property.Widget,
+_ => Html.Input.Types.Text,
+};
+string Text
+{
+get
+{
+var value = Model[Property.Name].ToText() ?? "";
+// Inputs without seconds are easier to use
+return Property.IsDateTime && value.Length > 16 ? value[..16] : value;
+}
+set => Model[Property.Name] = ToValue(value);
+}
+JsonNode? ToValue(string? value)
+{
+if (string.IsNullOrEmpty(value))
+return null;
+if (Property.Type == "integer" && long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+return JsonValue.Create(integer);
+if (Property.IsNumber && decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var number))
+return JsonValue.Create(number);
+return JsonValue.Create(value);
+}
+bool Checked
+{
+get => Model[Property.Name].ToText() == "true";
+set => Model[Property.Name] = value;
+}
+// Tags are stored in a list or a string with commas
+List<string> Tags
+{
+get => Model[Property.Name] switch
+{
+JsonArray items => items.Select(x => x.ToText() ?? "").ToList(),
+{ } value => value.ToText()!.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
+null => new(),
+};
+set
+{
+if (Property.Type != "array")
+{
+Model[Property.Name] = value.Count > 0 ? string.Join(',', value) : null;
+return;
+}
+var isNumber = Property.Items.GetString("type") is "integer" or "number";
+Model[Property.Name] = new JsonArray(value
+.Select(x => isNumber && decimal.TryParse(x, NumberStyles.Any, CultureInfo.InvariantCulture, out var number)
+? (JsonNode?)JsonValue.Create(number)
+: JsonValue.Create(x)).ToArray());
+}
+}
+Dictionary<string, object> Attributes
+{
+get
+{
+var to = new Dictionary<string, object>();
+foreach (var (name, attr) in new[] { ("minimum", "min"), ("maximum", "max"), ("minLength", "minlength"), ("maxLength", "maxlength"), ("pattern", "pattern") })
+{
+if (Property.Json.GetString(name) is { } value)
+to[attr] = value;
+}
+if (Property.Json["ui"] is JsonObject ui)
+{
+foreach (var name in new[] { "min", "max", "step", "title", "size", "autocomplete" })
+{
+if (ui.GetString(name) is { } value)
+to[name] = value;
+}
+if (ui.GetString("disabled") == "true")
+to["disabled"] = true;
+}
+if (Property.Type == "number")
+to.TryAdd("step", "any");
+if (IsReadOnly)
+{
+// Browsers ignore readonly in these inputs
+to[entries.Count > 0 || Property.Type == "boolean" ? "disabled" : "readonly"] = true;
+}
+// A required checkbox can only be submitted when it's checked
+if (Property.Required && Property.Type != "boolean")
+to["required"] = true;
+return to;
+}
+}
+}
+using System.Collections;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// Choose the row that a property references
+/// </summary>
+public partial class SchemaLookup : SchemaComponentBase
+{
+[CascadingParameter] public SchemaModals? Modals { get; set; }
+[Parameter, EditorRequired] public SchemaProperty Property { get; set; } = default!;
+/// <summary>
+/// The values being edited, which are updated when the user chooses a row
+/// </summary>
+[Parameter, EditorRequired] public JsonObject Model { get; set; } = default!;
+[Parameter] public ResponseStatus? Status { get; set; }
+[Parameter] public string? Label { get; set; }
+[Parameter] public string? Help { get; set; }
+string? label;
+string? labelValue;
+string? loadError;
+AutoSchema? schema;
+Type? queryType;
+string value => Model[Property.Name].ToText() ?? "";
+protected override async Task OnParametersSetAsync()
+{
+await base.OnParametersSetAsync();
+if (labelValue == value)
+return;
+labelValue = value;
+label = null;
+if (value != "" && Property.Ref is { RefId: { } refId, RefLabel: { } refLabel })
+label = await LoadLabelAsync(refId, refLabel);
+}
+async Task<string?> LoadLabelAsync(string refId, string refLabel)
+{
+// The Id is shown if the user can't access what it references
+if (!await LoadSchemaAsync())
+return null;
+var request = queryType!.CreateInstance<QueryBase>();
+request.Take = 1;
+request.QueryParams = new() { [refId] = value };
+var api = await SendAsync(request, new SchemaRequest(new(), new()));
+var rows = api.Response?.ToObjectDictionary().GetIgnoreCase("Results") as IEnumerable;
+return rows?.Cast<object>().FirstOrDefault() is { } row ? GetValue(row, refLabel) : null;
+}
+async Task<bool> LoadSchemaAsync()
+{
+if (queryType != null)
+return true;
+var api = await LoadAutoSchemaAsync(Property.Ref!.Model);
+schema = api.Response;
+queryType = schema?.Query?.Request is { } name ? Apis.Find(name) : null;
+return queryType != null;
+}
+async Task Open()
+{
+loadError = null;
+var modelType = await LoadSchemaAsync()
+? queryType!.GetTypeWithGenericInterfaceOf(typeof(IReturn<>))?.GetGenericArguments()[0].GetGenericArguments().FirstOrDefault()
+: null;
+if (modelType == null || Modals == null)
+{
+loadError = $"You don't have access to {Property.Ref!.Model}";
+return;
+}
+// Start with the Id and label that identifies the row
+var names = schema!.Row?.Properties.Where(x => !x.IsHiddenColumn).Select(x => x.Name).ToList() ?? new();
+var first = new[] { Property.Ref!.RefId, Property.Ref.RefLabel }.Where(x => names.Contains(x)).ToList();
+var parameters = new Dictionary<string, object>
+{
+[nameof(SchemaLookupPicker<object>.Schema)] = schema,
+[nameof(SchemaLookupPicker<object>.QueryType)] = queryType!,
+[nameof(SchemaLookupPicker<object>.SelectedColumns)] = first.Union(names).ToList(),
+[nameof(SchemaLookupPicker<object>.Selected)] = (Func<object, Task>)(row => InvokeAsync(() => Select(row))),
+};
+Modals.Open($"Select {Property.Ref.Model}", builder =>
+{
+builder.OpenComponent<DynamicComponent>(0);
+builder.AddAttribute(1, nameof(DynamicComponent.Type), typeof(SchemaLookupPicker<>).MakeGenericType(modelType));
+builder.AddAttribute(2, nameof(DynamicComponent.Parameters), parameters);
+builder.CloseComponent();
+});
+}
+void Select(object row)
+{
+var refInfo = Property.Ref!;
+var id = row.ToObjectDictionary().GetIgnoreCase(refInfo.RefId);
+Model[Property.Name] = Property.IsNumber ? JsonNode.Parse(id.ConvertTo<string>()) : JsonValue.Create(id.ConvertTo<string>());
+labelValue = value;
+label = GetValue(row, refInfo.RefLabel);
+Modals!.Close();
+StateHasChanged();
+}
+static string? GetValue(object row, string? name) => name == null ? null : row.ToObjectDictionary().GetIgnoreCase(name)?.ConvertTo<string>();
+void Clear()
+{
+Model[Property.Name] = null;
+labelValue = "";
+label = null;
+}
+}
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// Renders a value in a JsonSchemaForm
+/// </summary>
+public partial class JsonSchemaNode : UiComponentBase
+{
+[CascadingParameter] public JsonSchemaForm Form { get; set; } = default!;
+[Parameter, EditorRequired] public JsonObject Schema { get; set; } = default!;
+[Parameter] public JsonNode? Value { get; set; }
+[Parameter] public EventCallback<JsonNode?> ValueChanged { get; set; }
+[Parameter] public string Path { get; set; } = "";
+[Parameter] public string Label { get; set; } = "";
+[Parameter] public bool Required { get; set; }
+/// <summary>
+/// Show the fields of an object without a panel
+/// </summary>
+[Parameter] public bool Bare { get; set; }
+record Property(string Key, JsonObject Schema, JsonNode? Value, string Label, bool Wide, bool Required, bool Removable);
+JsonObject Root => Form.Schema;
+JsonObject schema = new();
+List<JsonObject>? variants;
+int variant;
+bool initialized;
+bool expanded;
+string widget = "input";
+string newProperty = "";
+List<JsonSchemas.Choice> choices = new();
+List<JsonSchemas.Choice>? itemChoices;
+List<JsonNode?> items = new();
+List<JsonNode?> prefixItems = new();
+string Id => "f-" + (Path == "" ? "root" : JsonSchemas.NormalizePath(Path).Replace('.', '-'));
+string Heading => Label != "" ? Label : schema.GetString("title") ?? "";
+bool IsReadOnly => Form.ReadOnly || schema.GetString("readOnly") == "true";
+string? Error => JsonSchemas.FieldError(Form.UseStatus, Path, Form.Names);
+int Limit(string name, int defaultValue) => int.TryParse(schema.GetString(name), out var limit) ? limit : defaultValue;
+protected override void OnParametersSet()
+{
+base.OnParametersSet();
+schema = JsonSchemas.Resolve(Schema, Root);
+variants = JsonSchemas.VariantsOf(schema);
+if (variants != null)
+{
+if (!initialized || Value != null)
+variant = JsonSchemas.BestVariant(variants, Value, Root);
+var merged = schema.Clone()!.AsObject();
+merged.Remove("oneOf");
+merged.Remove("anyOf");
+foreach (var (key, value) in JsonSchemas.Resolve(variants[variant], Root))
+merged[key] = value.Clone();
+schema = merged;
+}
+choices = JsonSchemas.ChoicesOf(schema) ?? new();
+widget = JsonSchemas.WidgetOf(schema, Value);
+itemChoices = widget == "array" && schema["items"] is JsonObject item && schema.GetString("x-widget") != "list"
+? JsonSchemas.ChoicesOf(JsonSchemas.Resolve(item, Root))
+: null;
+if (itemChoices != null)
+widget = "checklist";
+items = (Value as JsonArray)?.ToList() ?? new();
+prefixItems = (schema["prefixItems"] as JsonArray)?.ToList() ?? new();
+if (!initialized)
+{
+initialized = true;
+// Values that don't exist are collapsed, as a schema can contain itself
+expanded = Value != null && schema.GetString("x-collapsed") != "true";
+}
+}
+Task SetValue(JsonNode? value)
+{
+Value = value;
+return ValueChanged.InvokeAsync(value);
+}
+string Text => Value.ToText() is { } text
+? schema.GetString("format") == "date-time" && text.Length > 16 ? text[..16] : text
+: "";
+string InputType => widget == "number" ? "number" : JsonSchemas.InputTypes.GetValueOrDefault(schema.GetString("format") ?? "", "text");
+Task SetText(object? value)
+{
+var text = value?.ToString() ?? "";
+if (widget == "number")
+return SetValue(decimal.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var number) ? JsonValue.Create(number) : null);
+// Dates can't be converted from empty text
+return SetValue(text == "" && InputType is not "text" ? null : JsonValue.Create(text));
+}
+Task SetChoice(string key) => SetValue(choices.FirstOrDefault(x => x.Key == key)?.Value.Clone());
+async Task Toggle()
+{
+expanded = !expanded;
+if (expanded && Value == null)
+await SetValue(JsonSchemas.BlankFor(schema, Root));
+}
+// JSON nodes can only have one parent, so changes are made to a copy
+Task SetItems(IEnumerable<JsonNode?> values)
+{
+expanded = true;
+return SetValue(new JsonArray(values.Select(x => x.Clone()).ToArray()));
+}
+Task AddItem() => SetItems(items.Concat(new[] { JsonSchemas.BlankFor(schema["items"], Root) }));
+Task RemoveItem(int index) => SetItems(items.Where((_, i) => i != index));
+Task SetItem(int index, JsonNode? value) => SetItems(items.Select((x, i) => i == index ? value : x));
+Task MoveItem(int index, int by)
+{
+var to = items.ToList();
+(to[index], to[index + by]) = (to[index + by], to[index]);
+return SetItems(to);
+}
+Task ToggleChoice(JsonSchemas.Choice choice, bool add)
+{
+var others = items.Where(x => JsonSchemas.Choice.KeyOf(x) != choice.Key);
+return SetItems(add ? others.Concat(new[] { choice.Value }) : others);
+}
+string ItemLabel(int index)
+{
+var itemSchema = JsonSchemas.Resolve(index < prefixItems.Count ? prefixItems[index] : schema["items"], Root);
+var item = items[index] as JsonObject;
+if (itemSchema.GetString("x-titleKey") is { } key && item.GetString(key) is { Length: > 0 } title)
+return $"{index + 1}. {title}";
+return itemSchema.GetString("title") is { } name ? $"{name} {index + 1}"
+: JsonSchemas.TypeOf(itemSchema) == "object" ? $"{(Label != "" ? Label : "Item")} {index + 1}" : "";
+}
+JsonObject CloneObject() => Value is JsonObject obj ? obj.Clone()!.AsObject() : new JsonObject();
+Task SetProperty(string key, JsonNode? value)
+{
+var to = CloneObject();
+to[key] = value.Clone();
+return SetValue(to);
+}
+Task RemoveProperty(string key)
+{
+var to = CloneObject();
+to.Remove(key);
+return SetValue(to);
+}
+async Task AddProperty()
+{
+var key = newProperty.Trim();
+newProperty = "";
+if (key != "" && (Value as JsonObject)?.ContainsKey(key) != true)
+await SetProperty(key, schema["additionalProperties"] is JsonObject extra ? JsonSchemas.BlankFor(extra, Root) : "");
+}
+bool AllowsNewProperties => schema["additionalProperties"] is JsonObject
+|| (schema["additionalProperties"] == null ? schema["properties"] == null : schema.GetString("additionalProperties") == "true");
+IEnumerable<Property> Properties
+{
+get
+{
+var obj = Value as JsonObject;
+var declared = schema["properties"] as JsonObject;
+var required = schema.GetStrings("required");
+var extra = obj.OrEmpty().Where(x => declared?.ContainsKey(x.Key) != true)
+.Select(x => KeyValuePair.Create(x.Key, schema["additionalProperties"] as JsonObject as JsonNode ?? new JsonObject()));
+return declared.OrEmpty().Concat(extra!)
+.Select(x => (x.Key, Raw: x.Value as JsonObject ?? new JsonObject(), Schema: JsonSchemas.Resolve(x.Value, Root)))
+.Where(x => x.Schema.GetString("x-widget") != "hidden")
+.OrderBy(x => int.TryParse(x.Schema.GetString("x-order"), out var order) ? order : 0)
+.Select(x => new Property(x.Key, x.Raw, obj?[x.Key],
+x.Schema.GetString("title") ?? (declared?.ContainsKey(x.Key) == true ? TextUtils.Humanize(x.Key) : x.Key),
+JsonSchemas.WidgetOf(x.Schema, obj?[x.Key]) is "object" or "array" or "textarea",
+required.Contains(x.Key), declared?.ContainsKey(x.Key) != true));
+}
+}
+Task SetVariant(int index)
+{
+variant = index;
+var next = JsonSchemas.Resolve(variants![index], Root);
+var to = JsonSchemas.BlankFor(next, Root);
+// Keep the values that both variants have
+if (to is JsonObject obj && Value is JsonObject current)
+{
+foreach (var key in obj.Select(x => x.Key).ToList())
+{
+if (JsonSchemas.Resolve(next["properties"]?[key], Root)["const"] == null && current[key] != null)
+obj[key] = current[key].Clone();
+}
+}
+return SetValue(to);
+}
+}
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Routing;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// The row and API that was used to save it
+/// </summary>
+/// <param name="IsNew">Whether the row was created</param>
+/// <param name="Request">The Request DTO that was sent</param>
+/// <param name="Response">The API Response</param>
+/// <param name="Row">The row before it was updated, null for new rows</param>
+public record SavedRow<Model>(bool IsNew, object Request, object? Response, Model? Row);
+/// <summary>
+/// A CRUD UI for a Data Model with only the AutoQuery APIs the user can access. Unlike AutoQueryGrid it uses the schema of
+/// each Data Model, so doesn't need to load the App's metadata.
+/// The filters, sort order, page and form that's open are kept in the URL, so they can be linked to
+/// </summary>
+/// <typeparam name="Model">The Data Model, or the type of the results for IQueryDb&lt;From,Into&gt; APIs</typeparam>
+public partial class AutoQuerySchema<Model> : SchemaComponentBase, IDisposable
+{
+[Inject] public NavigationManager NavigationManager { get; set; } = default!;
+/// <summary>
+/// The APIs to use, for Data Models with several of the same kind, e.g. Apis.AutoQuery&lt;QueryBookings,CreateBooking&gt;()
+/// </summary>
+[Parameter] public Apis? Apis { get; set; }
+/// <summary>
+/// Identifies the user's preferences for this grid
+/// </summary>
+[Parameter] public string Id { get; set; } = typeof(Model).Name;
+/// <summary>
+/// The names of the columns to show, in order
+/// </summary>
+[Parameter] public List<string>? SelectedColumns { get; set; }
+/// <summary>
+/// Only show these columns
+/// </summary>
+[Parameter] public RenderFragment? Columns { get; set; }
+[Parameter] public RenderFragment? ToolbarButtons { get; set; }
+/// <summary>
+/// Rows per page, until the user chooses their own in Query Preferences
+/// </summary>
+[Parameter] public int Take { get; set; } = ApiPrefs.DefaultTake;
+[Parameter] public string ModalSizeClass { get; set; } = "sm:max-w-3xl 3xl:max-w-6xl sm:w-full";
+[Parameter] public string FieldClass { get; set; } = SchemaFormFields.DefaultFieldClass;
+/// <summary>
+/// After a row is created or updated
+/// </summary>
+[Parameter] public EventCallback<SavedRow<Model>> Save { get; set; }
+/// <summary>
+/// After a row is deleted
+/// </summary>
+[Parameter] public EventCallback<Model> Delete { get; set; }
+class Form
+{
+public bool IsNew { get; init; }
+public ApiSchema Schema { get; init; } = default!;
+public Model? Row { get; init; }
+public string? Key { get; init; }
+public JsonObject Data { get; set; } = new();
+public Dictionary<string, InputFileChangeEventArgs> Files { get; } = new();
+public ResponseStatus? Status { get; set; }
+}
+// The query string params that aren't filters
+const string Skip = "skip", OrderBy = "orderBy", New = "new", Edit = "edit";
+AutoSchema? schema;
+Type? queryType;
+ResponseStatus? error;
+SchemaQuery query = new();
+SchemaResults<Model>? results;
+Form? form;
+bool saving;
+string? loadedKey;
+protected override void OnInitialized()
+{
+base.OnInitialized();
+NavigationManager.LocationChanged += OnLocationChanged;
+}
+public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
+void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(async () =>
+{
+// The user could be leaving the page
+if (schema == null || new Uri(e.Location).AbsolutePath != path)
+return;
+await ReadUrlAsync();
+StateHasChanged();
+});
+string? path;
+protected override async Task OnParametersSetAsync()
+{
+await base.OnParametersSetAsync();
+path ??= new Uri(NavigationManager.Uri).AbsolutePath;
+var key = $"{User.GetUserId()}|{string.Join(',', ApiTypes.Select(x => x.Name))}";
+if (key != loadedKey)
+{
+loadedKey = key;
+await LoadAsync();
+}
+if (schema != null && new Uri(NavigationManager.Uri).AbsolutePath == path)
+await ReadUrlAsync();
+}
+IEnumerable<Type> ApiTypes => new[] { Apis?.QueryInto ?? Apis?.Query, Apis?.Create, Apis?.Update, Apis?.Patch, Apis?.Delete }
+.Where(x => x != null).Select(x => x!);
+async Task LoadAsync()
+{
+Apis.Load(typeof(Model).Assembly);
+error = null;
+var api = await LoadAutoSchemaAsync((Apis?.QueryInto ?? Apis?.Query ?? typeof(Model)).Name);
+var loaded = api.Response;
+error = api.Error;
+if (loaded != null && Apis != null)
+{
+var apis = new List<ApiSchema>();
+foreach (var type in ApiTypes)
+{
+var apiSchema = await LoadApiSchemaAsync(type.Name);
+if (apiSchema.Error != null)
+error = apiSchema.Error;
+else if (CanAccess(apiSchema.Response!.OperationType))
+apis.Add(apiSchema.Response);
+}
+loaded.UseApis(apis);
+}
+queryType = loaded?.Query?.Request is { } name ? Apis.Find(name) : null;
+if (error == null && queryType == null)
+error = new ResponseStatus("NotFound", loaded?.Query == null
+? $"You don't have access to an AutoQuery API for {typeof(Model).Name}"
+: $"Could not find {loaded.Query.Request} in {typeof(Model).Assembly.GetName().Name}");
+schema = error == null ? loaded : null;
+}
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+await base.OnAfterRenderAsync(firstRender);
+if (!firstRender || !await LoadTimeZoneAsync())
+return;
+if (form is { Row: not null })
+form.Data = SchemaForms.ToFormData(form.Schema, form.Row, TimeZone);
+StateHasChanged();
+}
+// --- URL ---
+async Task ReadUrlAsync()
+{
+var filters = new Dictionary<string, string>();
+var columns = schema!.Row?.Properties.Select(x => x.Name).ToList() ?? new();
+var requestProps = SchemaQuery.RequestProperties(queryType!).Select(x => x.Name).ToList();
+var queryString = NavigationManager.QueryString();
+foreach (var key in queryString.AllKeys)
+{
+// Pages can have their own params
+if (key != null && !string.IsNullOrEmpty(queryString[key]) && key is not (Skip or OrderBy or New or Edit)
+&& (SchemaQuery.Describe(key, columns, BlazorConfig.Instance.DefaultFilters) != null || requestProps.Contains(key, StringComparer.OrdinalIgnoreCase)))
+filters[key] = queryString[key]!;
+}
+var next = new SchemaQuery
+{
+Filters = filters,
+OrderBy = queryString[OrderBy] ?? "",
+Skip = int.TryParse(queryString[Skip], out var skip) ? Math.Max(0, skip) : 0,
+};
+if (next.ToKey() != query.ToKey())
+query = next;
+await OpenFormAsync(queryString[New] != null, queryString[Edit]);
+}
+async Task OpenFormAsync(bool isNew, string? editKey)
+{
+if (isNew && schema!.Create != null)
+{
+// Don't lose what's been entered
+if (form is not { IsNew: true })
+form = new Form { IsNew = true, Schema = schema.Create, Data = SchemaForms.ToDefaults(schema.Create) };
+}
+else if (!isNew && editKey != null && schema!.Update != null)
+{
+if (form?.Key == editKey)
+return;
+var row = results != null ? results.Rows.FirstOrDefault(x => KeyOf(x) == editKey) : default;
+if (row == null)
+row = await LoadRowAsync(editKey);
+form = row == null ? null : new Form
+{
+Schema = schema.Update, Row = row, Key = editKey, Data = SchemaForms.ToFormData(schema.Update, row, TimeZone),
+};
+}
+else form = null;
+}
+async Task<Model?> LoadRowAsync(string key)
+{
+var request = queryType!.CreateInstance<QueryBase>();
+request.Take = 1;
+request.QueryParams = new() { [schema!.PrimaryKey] = key };
+var api = await ApiAsync((IReturn<QueryResponse<Model>>)request);
+var rows = api.Response?.Results;
+return rows is { Count: > 0 } && KeyOf(rows[0]) == key ? rows[0] : default;
+}
+string? KeyOf(Model? row) => row == null ? null
+: TypeProperties<Model>.GetAccessor(schema!.PrimaryKey)?.PublicGetter(row)?.ConvertTo<string>();
+void Navigate(params (string Name, object? Value)[] changes) =>
+NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(changes.ToDictionary(x => x.Name, x => x.Value)));
+void OnQueryChanged(SchemaQuery next)
+{
+var changes = query.Filters.Keys.ToDictionary(x => x, x => (object?)null, StringComparer.OrdinalIgnoreCase);
+foreach (var (key, value) in next.Filters)
+changes[key] = value;
+changes[OrderBy] = next.OrderBy == "" ? null : next.OrderBy;
+changes[Skip] = next.Skip == 0 ? null : next.Skip;
+NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(changes));
+}
+void OnRowSelected(Model row)
+{
+if (KeyOf(row) is { } key)
+Navigate((Edit, key), (New, null));
+}
+void CloseForm()
+{
+form = null;
+Navigate((Edit, null), (New, null));
+}
+// --- APIs ---
+async Task SubmitAsync()
+{
+if (saving || form is not { } f)
+return;
+var values = SchemaForms.CreateRequest(f.Schema, f.Data, TimeZone, f.Row, schema!.PrimaryKey);
+// Files replace the existing path
+foreach (var name in f.Files.Keys)
+values.Body.Remove(name);
+await ExecuteAsync(f, f.Schema, values, f.Files, api =>
+Save.InvokeAsync(new SavedRow<Model>(f.IsNew, api.Request, api.Response, f.Row)));
+}
+async Task DeleteAsync()
+{
+if (saving || form is not { Row: not null } f)
+return;
+var values = new SchemaRequest(SchemaForms.ToValues(schema!.Delete!, f.Row), new());
+await ExecuteAsync(f, schema.Delete!, values, null, _ => Delete.InvokeAsync(f.Row));
+}
+async Task ExecuteAsync(Form f, ApiSchema api, SchemaRequest values, Dictionary<string, InputFileChangeEventArgs>? files,
+Func<(object Request, object? Response), Task> done)
+{
+object request;
+saving = true;
+f.Status = null;
+StateHasChanged();
+ApiResult<object> result;
+try
+{
+var requestType = Apis.Find(api.Request!) ?? throw new NotSupportedException($"Could not find {api.Request}");
+request = values.ToDto(requestType);
+result = await SendAsync(request, values, files);
+}
+catch (Exception e)
+{
+f.Status = SchemaForms.ToStatus(e);
+return;
+}
+finally
+{
+saving = false;
+}
+if (result.Error != null)
+{
+f.Status = result.Error;
+return;
+}
+CloseForm();
+if (results != null)
+await results.ReloadAsync();
+await done((request, result.Response));
+}
+}
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// A form to call any API, that's generated from the schema of its Request DTO
+/// </summary>
+public partial class AutoForm<Request, Response> : SchemaComponentBase where Request : class
+{
+/// <summary>
+/// The initial values of the form
+/// </summary>
+[Parameter] public Request? Model { get; set; }
+/// <summary>
+/// After the API was called successfully
+/// </summary>
+[Parameter] public EventCallback<Response> Success { get; set; }
+/// <summary>
+/// After the API failed. The errors are also shown in the form
+/// </summary>
+[Parameter] public EventCallback<ResponseStatus> Error { get; set; }
+[Parameter] public bool ShowTitle { get; set; } = true;
+[Parameter] public string? Title { get; set; }
+[Parameter] public string? SubmitLabel { get; set; }
+/// <summary>
+/// Clear the form after the API was called successfully
+/// </summary>
+[Parameter] public bool ResetOnSuccess { get; set; }
+/// <summary>
+/// Buttons to show before the submit button
+/// </summary>
+[Parameter] public RenderFragment? Buttons { get; set; }
+[Parameter] public string FormClass { get; set; } = "bg-white dark:bg-black shadow sm:rounded-lg border border-gray-200 dark:border-gray-700";
+[Parameter] public string FieldClass { get; set; } = SchemaFormFields.DefaultFieldClass;
+ApiSchema? schema;
+JsonObject data = new();
+Dictionary<string, InputFileChangeEventArgs> files = new();
+ResponseStatus? loadError;
+ResponseStatus? status;
+bool saving;
+protected override async Task OnInitializedAsync()
+{
+await base.OnInitializedAsync();
+if (typeof(IComponent).IsAssignableFrom(typeof(Request)))
+{
+loadError = new ResponseStatus("InvalidRequest", $"{typeof(Request).FullName} is a component, not a Request DTO. " +
+"Rename the page or use the full name of the Request DTO, e.g. Request=/"MyApp.ServiceModel." + typeof(Request).Name + "/"");
+return;
+}
+Apis.Load(typeof(Request).Assembly);
+var api = await LoadApiSchemaAsync(typeof(Request).Name);
+loadError = api.Error;
+schema = api.Response;
+Reset();
+}
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+await base.OnAfterRenderAsync(firstRender);
+if (firstRender && await LoadTimeZoneAsync() && Model != null)
+{
+Reset();
+StateHasChanged();
+}
+}
+/// <summary>
+/// Change the form back to its initial values
+/// </summary>
+public void Reset()
+{
+if (schema == null)
+return;
+data = SchemaForms.ToDefaults(schema);
+foreach (var (name, value) in SchemaForms.ToFormData(schema, Model, TimeZone))
+data[name] = value.Clone();
+files = new();
+status = null;
+}
+async Task SubmitAsync()
+{
+if (saving)
+return;
+saving = true;
+status = null;
+ApiResult<Response> api;
+try
+{
+var values = SchemaForms.CreateRequest(schema!, data, TimeZone, Model);
+foreach (var name in files.Keys)
+values.Body.Remove(name);
+api = await SendAsync<Response>(values.ToDto(typeof(Request)), values, files);
+}
+catch (Exception e)
+{
+api = ApiResult.CreateError<Response>(SchemaForms.ToStatus(e));
+}
+finally
+{
+saving = false;
+}
+if (api.Error != null)
+{
+status = api.Error;
+await Error.InvokeAsync(api.Error);
+return;
+}
+if (ResetOnSuccess)
+Reset();
+await Success.InvokeAsync(api.Response);
+}
+}
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// A grid of results from an AutoQuery API with paging, sorting, filters and preferences, that's generated from its schema
+/// </summary>
+/// <typeparam name="Model">The type of the results</typeparam>
+public partial class SchemaResults<Model> : SchemaComponentBase
+{
+[Inject] public LocalStorage LocalStorage { get; set; } = default!;
+[Parameter, EditorRequired] public AutoSchema Schema { get; set; } = default!;
+/// <summary>
+/// The AutoQuery API to call
+/// </summary>
+[Parameter, EditorRequired] public Type QueryType { get; set; } = default!;
+/// <summary>
+/// The filters, sort order and page to show
+/// </summary>
+[Parameter] public SchemaQuery Query { get; set; } = new();
+[Parameter] public EventCallback<SchemaQuery> QueryChanged { get; set; }
+/// <summary>
+/// Rows per page, until the user chooses their own in Query Preferences
+/// </summary>
+[Parameter] public int Take { get; set; } = ApiPrefs.DefaultTake;
+/// <summary>
+/// Where the user's Query Preferences are saved
+/// </summary>
+[Parameter] public string PrefsKey { get; set; } = "auto:prefs:" + typeof(Model).Name;
+[Parameter] public bool ShowPreferences { get; set; } = true;
+/// <summary>
+/// The columns to show, in order
+/// </summary>
+[Parameter] public List<string>? SelectedColumns { get; set; }
+/// <summary>
+/// Only show these columns
+/// </summary>
+[Parameter] public RenderFragment? Columns { get; set; }
+[Parameter] public RenderFragment? Toolbar { get; set; }
+[Parameter] public EventCallback<Model> RowSelected { get; set; }
+[Parameter] public EventCallback<List<Model>> Loaded { get; set; }
+[Parameter] public TimeZoneInfo? UserTimeZone { get; set; }
+[Parameter] public List<AutoQueryConvention> FilterDefinitions { get; set; } = BlazorConfig.Instance.DefaultFilters;
+[Parameter] public Func<MouseEventArgs, DOMRect>? FiltersTopLeftResolver { get; set; }
+public List<Model> Rows { get; private set; } = new();
+DataGrid<Model>? grid;
+ApiPrefs prefs = new() { Take = 0 };
+List<string> columnNames = new();
+ResponseStatus? error;
+int total;
+bool loaded;
+bool showPrefs;
+string? lastQuery;
+int take => prefs.Take > 0 ? prefs.Take : Take;
+bool canPrev => Query.Skip > 0;
+bool canNext => Query.Skip + take < total;
+static string ButtonClass(bool enabled) => "px-0.5 " + (enabled
+? "text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+: "text-gray-400 dark:text-gray-500 cursor-not-allowed");
+string TitleOf(string column) => Schema.Row?.Property(column)?.Title ?? column;
+bool IsValueless(string rule) => FilterDefinitions.Any(x => x.Name == rule && x.ValueType == "none");
+string? FormatValue(object value, FormatInfo? format) => SchemaFormats.Format(value, format, UserTimeZone ?? TimeZone);
+List<MetadataPropertyType> PrefsColumns => (grid?.GetColumns().Select(x => x.Name) ?? columnNames)
+.Select(x => new MetadataPropertyType { Name = x }).ToList();
+protected override async Task OnParametersSetAsync()
+{
+await base.OnParametersSetAsync();
+columnNames = GetColumnNames();
+if (lastQuery != Query.ToKey())
+await ReloadAsync();
+}
+List<string> GetColumnNames()
+{
+var properties = TypeProperties<Model>.Instance.PublicPropertyInfos;
+string? PropertyName(string name) => properties.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name;
+// Columns are always given to filter with, even when the grid has its own
+var names = SelectedColumns?.Count > 0 && Columns == null
+? SelectedColumns
+: Schema.Row?.Properties.Where(x => !x.IsHiddenColumn).Select(x => x.Name) ?? properties.Select(x => x.Name);
+// IQueryDb<From,Into> results can have properties that aren't in the schema of its table
+if (names != SelectedColumns && Schema.Row != null && Schema.ViewModel == null && !typeof(Model).Name.Equals(Schema.Name, StringComparison.OrdinalIgnoreCase))
+names = names.Concat(properties.Where(x => Schema.Row.Property(x.Name) == null).Select(x => x.Name));
+return names.Select(PropertyName).Where(x => x != null).Select(x => x!).ToList();
+}
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+await base.OnAfterRenderAsync(firstRender);
+if (!firstRender)
+return;
+// Local Storage and the user's timezone aren't available when prerendering
+var saved = await LocalStorage.GetItemAsync<ApiPrefs>(PrefsKey);
+var reload = saved != null && saved.Take != take;
+if (saved != null)
+prefs = saved;
+if (UserTimeZone == null)
+await LoadTimeZoneAsync();
+if (reload)
+await ReloadAsync();
+StateHasChanged();
+}
+async Task SavePrefs(ApiPrefs value)
+{
+showPrefs = false;
+prefs = value;
+await LocalStorage.SetItemAsync(PrefsKey, prefs);
+// The page that was open may not start at the same row
+if (Query.Skip % take != 0)
+await SkipTo(Query.Skip / take * take);
+else
+await ReloadAsync();
+}
+/// <summary>
+/// Refresh the rows, e.g. after they've been changed
+/// </summary>
+public async Task ReloadAsync()
+{
+var query = lastQuery = Query.ToKey();
+var api = await QueryAsync(Query, take);
+// The user has since moved to a different page
+if (query != lastQuery)
+return;
+error = api.Error;
+Rows = api.Response?.Results ?? new();
+total = Math.Max(api.Response?.Total ?? 0, Rows.Count > 0 ? Query.Skip + Rows.Count : 0);
+loaded = true;
+await Loaded.InvokeAsync(Rows);
+StateHasChanged();
+}
+/// <summary>
+/// Call the AutoQuery API
+/// </summary>
+public async Task<ApiResult<QueryResponse<Model>>> QueryAsync(SchemaQuery query, int take)
+{
+try
+{
+var request = QueryType.CreateInstance<QueryBase>();
+request.Skip = query.Skip;
+request.Take = take;
+request.Include = "Total";
+if (query.OrderBy != "")
+request.OrderBy = query.OrderBy;
+var queryParams = new Dictionary<string, string>();
+var requestProps = SchemaQuery.RequestProperties(QueryType);
+foreach (var (key, value) in query.Filters)
+{
+var prop = requestProps.FirstOrDefault(x => x.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+if (prop != null)
+prop.SetValue(request, value.ConvertTo(prop.PropertyType));
+else
+queryParams[key] = value;
+}
+if (queryParams.Count > 0)
+request.QueryParams = queryParams;
+return await ApiAsync((IReturn<QueryResponse<Model>>)request);
+}
+catch (Exception e)
+{
+return ApiResult.CreateError<QueryResponse<Model>>(e);
+}
+}
+async Task SetQuery(SchemaQuery query)
+{
+Query = query;
+if (QueryChanged.HasDelegate)
+await QueryChanged.InvokeAsync(query);
+else
+await ReloadAsync();
+}
+Task SkipTo(int skip) => SetQuery(new() { Filters = Query.Filters, OrderBy = Query.OrderBy, Skip = Math.Max(0, skip) });
+Task ClearFilters() => SetQuery(new() { OrderBy = Query.OrderBy });
+Task RemoveFilter(string key) => SetQuery(new()
+{
+Filters = Query.Filters.Where(x => x.Key != key).ToDictionary(x => x.Key, x => x.Value),
+OrderBy = Query.OrderBy,
+});
+ColumnSettings GetSettings(Column<Model> column) => Query.GetSettings(column.Name, column.FieldType.IsEnum, FilterDefinitions);
+Task OnSettingsChanged(Column<Model> column) => SetQuery(Query.WithSettings(column.Name, column.Settings, FilterDefinitions));
+async Task OnRowSelected(Model? row)
+{
+if (row == null)
+return;
+// Rows are opened, not left selected
+await grid!.SetSelectedItem(default);
+await RowSelected.InvokeAsync(row);
+}
+}
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+namespace ServiceStack.Blazor.Components.Tailwind;
+/// <summary>
+/// Edit any JSON value with a form generated from its JSON Schema
+/// </summary>
+public partial class JsonSchemaForm : UiComponentBase
+{
+[Parameter, EditorRequired] public JsonObject Schema { get; set; } = default!;
+[Parameter] public JsonNode? Value { get; set; }
+[Parameter] public EventCallback<JsonNode?> ValueChanged { get; set; }
+/// <summary>
+/// Show these errors, instead of the ones from Validate()
+/// </summary>
+[Parameter] public ResponseStatus? Status { get; set; }
+[Parameter] public bool ReadOnly { get; set; }
+[Parameter] public bool ShowTitle { get; set; } = true;
+/// <summary>
+/// Show the form in a panel that can be collapsed
+/// </summary>
+[Parameter] public bool Wrapper { get; set; }
+JsonNode? root;
+JsonNode? lastValue;
+JsonObject? lastSchema;
+ResponseStatus? validateStatus;
+internal Dictionary<string, int> Names { get; private set; } = new();
+internal ResponseStatus? UseStatus => Status ?? validateStatus;
+bool IsArray => JsonSchemas.TypeOf(Schema) == "array";
+protected override void OnParametersSet()
+{
+base.OnParametersSet();
+if (!ReferenceEquals(lastSchema, Schema))
+{
+lastSchema = Schema;
+Names = JsonSchemas.CountNames(Schema, Schema);
+}
+// Keep changes when the parent renders again without a new value
+if (!ReferenceEquals(lastValue, Value))
+root = lastValue = Value;
+}
+async Task OnChanged(JsonNode? value)
+{
+root = value;
+if (validateStatus != null)
+Validate();
+await ValueChanged.InvokeAsync(value);
+}
+/// <summary>
+/// Validate the value and show its errors. Returns null if it's valid
+/// </summary>
+public ResponseStatus? Validate()
+{
+var errors = JsonSchemas.Validate(Schema, root, Schema);
+validateStatus = errors.Count == 0 ? null : new ResponseStatus
+{
+ErrorCode = "ValidationException",
+Message = errors.Count == 1 ? errors[0].Message : $"{errors.Count} fields need attention",
+Errors = errors,
+};
+StateHasChanged();
+return validateStatus;
+}
+// Errors that no field will show
+string? Summary
+{
+get
+{
+if (UseStatus is not { } status) return null;
+if (!(status.Errors?.Count > 0)) return status.Message ?? status.ErrorCode;
+var other = status.Errors.FirstOrDefault(x => JsonSchemas.NormalizePath(x.FieldName).LastRightPart('.') is var name
+&& name != "" && !int.TryParse(name, out _) && !Names.ContainsKey(name));
+return other?.Message ?? other?.ErrorCode;
+}
+}
 }
 using ServiceStack.Blazor.Components;
 namespace ServiceStack.Blazor;

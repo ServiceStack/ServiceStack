@@ -26,6 +26,10 @@ public static class SchemaRoute
 {
     public static string RouteName(IRequest req, string? bound)
     {
+        // Gateway requests have the path of the page or API they were called from, so the DTO's value is used first
+        if (!string.IsNullOrEmpty(bound))
+            return bound.LeftPart('.');
+
         var path = req.PathInfo?.TrimEnd('/');
         if (string.IsNullOrEmpty(path))
             return bound!;
@@ -743,6 +747,16 @@ public static class MetadataSchemaGenerator
             if (HostContext.AppHost?.Config?.UtcDateTimes == true)
                 propUi["utc"] = true;
         }
+        else if (propType == typeof(DateOnly))
+        {
+            propSchema["type"] = "string";
+            propSchema["format"] = "date";
+        }
+        else if (propType == typeof(TimeOnly))
+        {
+            propSchema["type"] = "string";
+            propSchema["format"] = "time";
+        }
         else if (propType == typeof(Guid))
         {
             propSchema["type"] = "string";
@@ -886,7 +900,7 @@ public static class MetadataSchemaGenerator
         if (!string.IsNullOrEmpty(propPlaceholder))
             propUi["placeholder"] = propPlaceholder;
 
-        if (!string.IsNullOrEmpty(propHelp))
+        if (!string.IsNullOrEmpty(propHelp) && propHelp != propTitle)
             propUi["help"] = propHelp;
 
         if (!string.IsNullOrEmpty(input?.Step)) propUi["step"] = input.Step;
@@ -948,6 +962,8 @@ public static class MetadataSchemaGenerator
         else if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte)) schema["type"] = "integer";
         else if (type == typeof(double) || type == typeof(float) || type == typeof(decimal)) schema["type"] = "number";
         else if (type == typeof(DateTime) || type == typeof(DateTimeOffset)) { schema["type"] = "string"; schema["format"] = "date-time"; }
+        else if (type == typeof(DateOnly)) { schema["type"] = "string"; schema["format"] = "date"; }
+        else if (type == typeof(TimeOnly)) { schema["type"] = "string"; schema["format"] = "time"; }
         else if (type == typeof(Guid)) { schema["type"] = "string"; schema["format"] = "uuid"; }
         else if (GetDictionaryValueType(type) is { } dictValueType)
         {

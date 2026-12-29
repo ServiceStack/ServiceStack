@@ -113,7 +113,7 @@ public abstract class AutoFormBase<Model> : BlazorComponentBase
                         var browserFiles = e.GetMultipleFiles(maxAllowedFiles);
                         foreach (var file in browserFiles)
                         {
-                            formData.AddFile(entry.Key, file.Name, file.OpenReadStream(maxFileSize), mimeType: file.ContentType);
+                            formData.AddBrowserFile(entry.Key, file, maxFileSize);
                         }
                     }
                     else

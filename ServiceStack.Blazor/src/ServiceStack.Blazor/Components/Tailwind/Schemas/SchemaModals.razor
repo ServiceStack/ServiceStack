@@ -1,0 +1,40 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+
+<CascadingValue Value="this" IsFixed="true">
+    @ChildContent
+</CascadingValue>
+@if (content != null)
+{
+    <ModalDialog Id="schema-lookup" Show="true" Close="Close" SizeClass="sm:max-w-6xl sm:w-full">
+        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+            <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@title</h3>
+        </div>
+        <div class="px-6 py-4 max-h-[70vh] min-h-[24rem] overflow-y-auto">
+            @content
+        </div>
+    </ModalDialog>
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    string? title;
+    RenderFragment? content;
+
+    /// <summary>
+    /// Show a dialog that's not inside the form that opened it, whose size it would be limited to
+    /// </summary>
+    public void Open(string title, RenderFragment content)
+    {
+        this.title = title;
+        this.content = content;
+        StateHasChanged();
+    }
+
+    public void Close()
+    {
+        content = null;
+        StateHasChanged();
+    }
+}

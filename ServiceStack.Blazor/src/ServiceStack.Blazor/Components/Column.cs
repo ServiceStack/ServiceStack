@@ -31,6 +31,20 @@ public class Column<Model> : UiComponentBase
     protected override void OnInitialized()
     {
         base.OnInitialized();
+        // Columns with only a FieldName show its value
+        if (Field == null && FieldName != null)
+            PropertyAccessor ??= TypeProperties<Model>.GetAccessor(FieldName);
+        if (DataGrid!.ColumnSettings != null)
+        {
+            // Use the formats and references declared on the Data Model
+            PropertyAccessor ??= TypeProperties<Model>.GetAccessor(Name);
+            MetadataType ??= DataGrid.MetadataType;
+            MetadataProperty ??= PropertyAccessor?.PropertyInfo.ToMetadataPropertyType();
+            // The column was added to be shown
+            if (MetadataProperty?.Format?.Method == FormatMethods.Hidden)
+                MetadataProperty.Format = null;
+            Settings = DataGrid.ColumnSettings(this);
+        }
         DataGrid!.AddColumn(this);
     }
 
@@ -62,7 +76,7 @@ public class Column<Model> : UiComponentBase
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await base.OnAfterRenderAsync(firstRender);
-        if (firstRender)
+        if (firstRender && DataGrid!.ColumnSettings == null)
         {
             Settings = await LocalStorage.GetItemAsync<ColumnSettings>(CacheKey) ?? new();
             await DataGrid!.NotifyPropertyChanged(nameof(Settings));
@@ -185,6 +199,15 @@ public class Column<Model> : UiComponentBase
                 if (Template != null)
                 {
                     builder.AddContent(2, Template, rowData);
+                }
+                else if (value != null && (Format != null || Formatter != null) && DataGrid?.ColumnSettings != null)
+                {
+                    builder.AddContent(3, GetFormattedValue(value));
+                }
+                else if (value != null && MetadataProperty?.Ref == null
+                    && DataGrid?.ValueFormatter?.Invoke(value, MetadataProperty?.Format) is { } formatted)
+                {
+                    builder.AddContent(3, formatted);
                 }
                 else if (value != null)
                 {

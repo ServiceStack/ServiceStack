@@ -1,0 +1,16 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@using Microsoft.AspNetCore.Components.Web
+@typeparam Model
+
+<SchemaResults Model="Model" Schema=@Schema QueryType=@QueryType SelectedColumns=@SelectedColumns ShowPreferences="false"
+               PrefsKey=@($"auto:prefs:{Schema.Name}:lookup") RowSelected="row => Selected(row!)" FiltersTopLeftResolver="TopLeft" />
+
+@code {
+    [Parameter, EditorRequired] public AutoSchema Schema { get; set; } = default!;
+    [Parameter, EditorRequired] public Type QueryType { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<object, Task> Selected { get; set; } = default!;
+    [Parameter] public List<string>? SelectedColumns { get; set; }
+
+    // Popups inside a dialog are positioned from the dialog, not the page
+    static DOMRect TopLeft(MouseEventArgs e) => new() { X = Math.Max(Math.Floor(e.ClientX), 340), Y = 110 };
+}

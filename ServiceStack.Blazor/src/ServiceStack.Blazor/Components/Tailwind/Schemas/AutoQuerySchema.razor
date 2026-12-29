@@ -1,0 +1,60 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@typeparam Model
+@inherits SchemaComponentBase
+@implements IDisposable
+
+<div class=@(@class)>
+@if (error != null)
+{
+    <ErrorSummary ExplicitStatus=@error />
+}
+else if (schema == null || queryType == null)
+{
+    <Loading class="p-4 text-xl text-gray-500 dark:text-gray-400" ImageClass="w-5 h-5" />
+}
+else
+{
+    <SchemaModals>
+        <SchemaResults @key=@schema @ref="results" Model="Model" Schema=@schema QueryType=@queryType Query=@query QueryChanged="OnQueryChanged"
+                       Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns UserTimeZone=@TimeZone
+                       RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, OnRowSelected) : default)>
+            <Toolbar>
+                @if (schema.Create != null)
+                {
+                    <PrimaryButton @onclick="() => Navigate((New, 1), (Edit, null))">@(schema.Create.SubmitLabel ?? "New")</PrimaryButton>
+                }
+                @ToolbarButtons
+            </Toolbar>
+        </SchemaResults>
+
+        @if (form is { } f)
+        {
+            <ModalDialog @key=@f Id="autoForm" Show="true" Close="CloseForm" SizeClass=@ModalSizeClass>
+                <form @onsubmit="SubmitAsync">
+                    <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+                        <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@f.Schema.Title</h3>
+                        @if (f.Schema.Subtitle is { } subtitle)
+                        {
+                            <p class="text-gray-500 dark:text-gray-400 mt-0.5">@((MarkupString)subtitle)</p>
+                        }
+                    </div>
+                    <div class="px-6 py-5 max-h-[60vh] overflow-y-auto">
+                        <ErrorSummary ExplicitStatus=@f.Status Except=@FieldsWithErrors(f.Schema, f.Status) class="mb-4" />
+                        <SchemaFormFields Schema=@f.Schema Model=@f.Data Files=@f.Files Status=@f.Status FieldClass=@FieldClass
+                                          ReadOnlyField=@(f.IsNew ? null : schema.PrimaryKey) />
+                    </div>
+                    <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex items-center gap-2">
+                        @if (!f.IsNew && schema.Delete != null)
+                        {
+                            <ConfirmDelete OnDelete="DeleteAsync">@(schema.Delete.SubmitLabel ?? "Delete")</ConfirmDelete>
+                        }
+                        <span class="flex-1"></span>
+                        <SecondaryButton @onclick="CloseForm">Cancel</SecondaryButton>
+                        <PrimaryButton type="submit" disabled=@saving>@(f.Schema.SubmitLabel ?? "Submit")</PrimaryButton>
+                    </div>
+                </form>
+            </ModalDialog>
+        }
+    </SchemaModals>
+}
+</div>

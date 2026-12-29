@@ -26,7 +26,7 @@ else
         }
         else if (Apis!.Create != null)
         {
-            <AutoCreateForm @ref="AutoCreateForm" Model="Model" ApiType="Apis!.Create" Done="OnNewDone" Save="OnNewSave" />
+            <AutoCreateForm @ref="AutoCreateForm" Model="Model" ApiType="Apis!.Create" Done="OnNewDone" Save="OnNewSaveAsync" />
         }
     }
     else if (EditModel != null)
@@ -41,7 +41,7 @@ else
         }
         else if (Apis!.Patch != null || Apis!.Update != null)
         {
-            <AutoEditForm @ref="AutoEditForm" Model="Model" Edit="EditModel" ApiType="Apis!.Patch ?? Apis!.Update" DeleteApiType="Apis!.Delete" Done="OnEditDone" Save="OnEditSave" Delete="OnEditSave" />
+            <AutoEditForm @ref="AutoEditForm" Model="Model" Edit="EditModel" ApiType="Apis!.Patch ?? Apis!.Update" DeleteApiType="Apis!.Delete" Done="OnEditDone" Save="OnEditSaveAsync" Delete="OnEditDeleteAsync" />
         }
     }
     </CascadingValue>

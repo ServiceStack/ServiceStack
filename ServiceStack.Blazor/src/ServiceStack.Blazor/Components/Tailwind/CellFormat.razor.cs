@@ -28,7 +28,11 @@ public partial class CellFormat
 
         var modelProps = Type.Properties;
 
-        var complexRefProp = modelProps.FirstOrDefault(p => p.Type == refInfo.Model);
+        // A Data Model can have several references to the same type, e.g. CreatedBy and ModifiedBy
+        var refProps = modelProps.Where(p => p.Type == refInfo.Model).ToList();
+        var complexRefProp = refProps.FirstOrDefault(p => PropType.Name == p.Name + "Id")
+            ?? refProps.FirstOrDefault(p => p.Ref?.SelfId == PropType.Name)
+            ?? refProps.FirstOrDefault(p => p.Ref?.SelfId == null);
         if (complexRefProp == null)
             return;
 
