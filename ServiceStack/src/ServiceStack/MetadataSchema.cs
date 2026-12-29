@@ -740,6 +740,8 @@ public static class MetadataSchemaGenerator
         {
             propSchema["type"] = "string";
             propSchema["format"] = "date-time";
+            if (HostContext.AppHost?.Config?.UtcDateTimes == true)
+                propUi["utc"] = true;
         }
         else if (propType == typeof(Guid))
         {

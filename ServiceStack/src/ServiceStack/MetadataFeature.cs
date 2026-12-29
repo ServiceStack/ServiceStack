@@ -354,6 +354,7 @@ public static class MetadataUtils
             Ui = uiFeature?.Info,
             Config = new ConfigInfo {
                 DebugMode = config.DebugMode,
+                UtcDateTimes = config.UtcDateTimes,
             },
             ContentTypeFormats = appHost.ContentTypes.ContentTypeFormats,
             HttpHandlers = new Dictionary<string, string>(),

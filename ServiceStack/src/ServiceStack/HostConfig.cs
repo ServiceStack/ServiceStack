@@ -231,6 +231,7 @@ public class HostConfig
         this.AllowRouteContentTypeExtensions = instance.AllowRouteContentTypeExtensions;
         this.BufferSyncSerializers = instance.BufferSyncSerializers;
         this.DebugMode = instance.DebugMode;
+        this.UtcDateTimes = instance.UtcDateTimes;
         this.StrictMode = instance.StrictMode;
         this.DefaultDocuments = instance.DefaultDocuments;
         this.IsMobileRegex = instance.IsMobileRegex;
@@ -315,6 +316,13 @@ public class HostConfig
 
     public bool DebugMode { get; set; }
     public bool? StrictMode { get; set; }
+
+    /// <summary>
+    /// Whether the App saves and returns DateTime values as UTC, in which case built-in and Auto forms edit them in the
+    /// user's local time. If not specified AutoQueryFeature sets it to true when the databases of all AutoQuery CRUD
+    /// APIs use UTC, e.g. SQLite databases configured with UseSqlite().
+    /// </summary>
+    public bool? UtcDateTimes { get; set; }
 
     public string DebugAspNetHostEnvironment { get; set; }
     public string DebugHttpListenerHostEnvironment { get; set; }

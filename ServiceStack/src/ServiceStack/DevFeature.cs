@@ -16,6 +16,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Hosting;
 using ServiceStack.Logging;
 using ServiceStack.Text;
 using ServiceStack.Web;
@@ -30,11 +31,13 @@ namespace ServiceStack;
 /// <para>/_dev - lists the available endpoints</para>
 /// <para>/_dev/status - what needs attention and whether the latest change is running</para>
 /// <para>/_dev/requests - the latest failed requests with their input and the SQL that failed</para>
+/// It also adds the AppTask to call an API without starting the server:
+/// <para>dotnet run --AppTasks="api:QueryBookings?Id=1" --as employee@email.com</para>
 /// Enable it before UseServiceStack() with:
 /// <para>if (app.Environment.IsDevelopment()) app.UseDevFeature();</para>
 /// It does nothing in other environments, irrespective of DebugMode, and only answers local requests.
 /// </summary>
-public class DevFeature : IPlugin, Model.IHasStringId
+public partial class DevFeature : IPlugin, Model.IHasStringId
 {
     public string Id { get; set; } = Plugins.Dev;
 
@@ -105,6 +108,9 @@ public class DevFeature : IPlugin, Model.IHasStringId
         }
 
         Current = this;
+        if (AppTasks.IsRunAsAppTask(ApiTaskName))
+            AppTasks.RegisterAfterInit(ApiTaskName, RunApiTask);
+
         requests.Subscribe();
         appHost.OnDisposeCallbacks.Add(_ => {
             Current = null;
@@ -427,6 +433,9 @@ public static class DevFeatureExtensions
     {
         if (ServiceStackHost.Instance != null)
             throw new InvalidOperationException($"{nameof(UseDevFeature)}() needs to be called before UseServiceStack()");
+
+        if (app.Environment.IsDevelopment())
+            DevFeature.QuietLogsForApiTask(app);
 
         var plugins = ServiceStackHost.InitOptions.Plugins;
         var feature = plugins.OfType<DevFeature>().FirstOrDefault();

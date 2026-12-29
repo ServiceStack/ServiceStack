@@ -288,6 +288,8 @@ public partial class AutoQueryFeature : IPlugin, IConfigureServices, IPostConfig
                 EndsWithConventions[key] = query;
         }
 
+        appHost.AfterInitCallbacks.Add(ConfigureUtcDateTimes);
+
         appHost.AddToAppMetadata(meta => {
             meta.Plugins.AutoQuery = new AutoQueryInfo {
                 MaxLimit = MaxLimit,

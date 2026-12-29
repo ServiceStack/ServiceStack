@@ -221,6 +221,9 @@ public static class AppCheck
             AppTasks.RegisterAfterInit(TaskName, RunCheckTask);
         if (AppTasks.IsRunAsAppTask(DtosTaskName))
             AppTasks.RegisterAfterInit(DtosTaskName, _ => RunDtosTask());
+        if (AppTasks.IsRunAsAppTask(DevFeature.ApiTaskName)) // replaced by DevFeature when it's enabled
+            AppTasks.RegisterAfterInit(DevFeature.ApiTaskName, _ => throw new InfoException(
+                "It's only available in Development, with app.UseDevFeature() before UseServiceStack()"));
     }
 
     private static void RunCheckTask(string[] args)

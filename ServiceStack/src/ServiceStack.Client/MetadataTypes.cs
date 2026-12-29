@@ -143,6 +143,10 @@ public class AppMetadata : IMeta
 public class ConfigInfo : IMeta
 {
     public bool? DebugMode { get; set; }
+    /// <summary>
+    /// Whether APIs save and return DateTime values as UTC, in which case forms edit them in the user's local time
+    /// </summary>
+    public bool? UtcDateTimes { get; set; }
     public Dictionary<string, string> Meta { get; set; }
 }
 
