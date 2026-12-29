@@ -21,6 +21,7 @@ public class RabbitMqTopologyTests
         public readonly List<string> Bindings = new();
         public IModel Model;
         public bool MissingOnFirstGet;
+        public readonly List<IBasicProperties> Published = new();
         protected override object Invoke(MethodInfo method, object[] args)
         {
             switch (method.Name)
@@ -38,6 +39,7 @@ public class RabbitMqTopologyTests
                 case "QueueDeclare":
                     Queues.Add(((string)args[0], (bool)args[1], (bool)args[2], (bool)args[3]));
                     return new QueueDeclareOk((string)args[0], 0, 0);
+                case "BasicPublish": Published.Add(args.OfType<IBasicProperties>().FirstOrDefault()); break;
                 case "QueueBind": Bindings.Add((string)args[0]); break;
                 case "CreateBasicProperties": return new RabbitMqUnitTests.MockBasicProperties();
             }
@@ -74,6 +76,22 @@ public class RabbitMqTopologyTests
             QueueNames<Request>.In, QueueNames<Request>.Priority, QueueNames<Request>.Dlq }));
         Assert.That(calls.Bindings, Does.Not.Contain(QueueNames<Request>.Out));
         Assert.That(calls.Queues.All(x => x.Durable && !x.Exclusive && !x.AutoDelete), Is.True);
+    }
+
+    [Test]
+    public void Failed_messages_with_Meta_keep_their_error()
+    {
+        var model = CreateModel(out var calls);
+        using var client = CreateClient(new RabbitMqMessageFactory(new ConnectionFactory()), model);
+        // e.g. x-delivery-count of quorum queues or the traceparent of OpenTelemetry
+        client.Publish(QueueNames<Request>.Dlq, new Message<Request>(new Request()) {
+            Error = new ResponseStatus("Failed", "The reason"),
+            Meta = new() { ["Custom"] = "Header" },
+        }, QueueNames.ExchangeDlq);
+
+        var headers = calls.Published.Single().Headers;
+        Assert.That(headers["Custom"], Is.EqualTo("Header"));
+        Assert.That(((string)headers["Error"]).FromJson<ResponseStatus>().Message, Is.EqualTo("The reason"));
     }
 
     [TestCase(true)]

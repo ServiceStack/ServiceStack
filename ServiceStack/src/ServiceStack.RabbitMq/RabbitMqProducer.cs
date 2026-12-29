@@ -120,7 +120,7 @@ public class RabbitMqProducer : IMessageProducer, IOneWayClient
 
             if (message.Meta != null)
             {
-                props.Headers = new Dictionary<string, object>();
+                props.Headers ??= new Dictionary<string, object>(); // Keep Error
                 foreach (var entry in message.Meta)
                 {
                     props.Headers[entry.Key] = entry.Value;
