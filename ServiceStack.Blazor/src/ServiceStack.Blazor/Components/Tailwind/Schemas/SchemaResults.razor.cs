@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace ServiceStack.Blazor.Components.Tailwind;
 
@@ -10,6 +11,7 @@ namespace ServiceStack.Blazor.Components.Tailwind;
 public partial class SchemaResults<Model> : SchemaComponentBase
 {
     [Inject] public LocalStorage LocalStorage { get; set; } = default!;
+    [Inject] public NavigationManager NavigationManager { get; set; } = default!;
 
     [Parameter, EditorRequired] public AutoSchema Schema { get; set; } = default!;
     /// <summary>
@@ -39,6 +41,15 @@ public partial class SchemaResults<Model> : SchemaComponentBase
     /// </summary>
     [Parameter] public RenderFragment? Columns { get; set; }
     [Parameter] public RenderFragment? Toolbar { get; set; }
+    /// <summary>
+    /// Show a button to download all matching rows
+    /// </summary>
+    [Parameter] public bool ShowDownloadCsv { get; set; }
+    /// <summary>
+    /// Show a button to copy the URL of the API request
+    /// </summary>
+    [Parameter] public bool ShowCopyApiUrl { get; set; }
+    [Parameter] public string ToolbarButtonClass { get; set; } = CssUtils.Tailwind.ToolbarButtonClass;
     [Parameter] public EventCallback<Model> RowSelected { get; set; }
     [Parameter] public EventCallback<List<Model>> Loaded { get; set; }
     [Parameter] public TimeZoneInfo? UserTimeZone { get; set; }
@@ -54,6 +65,7 @@ public partial class SchemaResults<Model> : SchemaComponentBase
     int total;
     bool loaded;
     bool showPrefs;
+    bool copied;
     string? lastQuery;
 
     int take => prefs.Take > 0 ? prefs.Take : Take;
@@ -172,6 +184,41 @@ public partial class SchemaResults<Model> : SchemaComponentBase
         {
             return ApiResult.CreateError<QueryResponse<Model>>(e);
         }
+    }
+
+    /// <summary>
+    /// The URL to call the AutoQuery API with the current filters and sort order, for the current page or for all rows in CSV
+    /// </summary>
+    public string CreateApiUrl(bool csv = false)
+    {
+        // In process APIs are in the same App
+        var baseUrl = UseGateway && !OperatingSystem.IsBrowser() ? NavigationManager.BaseUri : Client.BaseUri;
+        var url = baseUrl.CombineWith(QueryType.ToApiUrl());
+        foreach (var (key, value) in Query.Filters)
+            url = url.AddQueryParam(key, value);
+        if (Query.OrderBy != "")
+            url = url.AddQueryParam("orderBy", Query.OrderBy);
+        return csv
+            ? url.AddQueryParam("format", "csv")
+            : url.AddQueryParam("skip", Query.Skip).AddQueryParam("take", take).AddQueryParam("include", "total");
+    }
+
+    async Task CopyApiUrlAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", CreateApiUrl());
+        }
+        catch (JSException e)
+        {
+            // Browsers only allow it on secure pages
+            BlazorUtils.LogError(e, "Could not copy API URL: {0}", e.Message);
+            return;
+        }
+        copied = true;
+        StateHasChanged();
+        await Task.Delay(3000);
+        copied = false;
     }
 
     async Task SetQuery(SchemaQuery query)

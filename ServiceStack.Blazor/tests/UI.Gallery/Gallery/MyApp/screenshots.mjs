@@ -46,6 +46,11 @@ const shots = {
         await page.locator('[id$=-error]').first().waitFor()
     } },
     'autoform-defaults': { example: 'AutoFormDefaults', width: 760 },
+    'schemaresults': { example: 'SchemaResultsExample', width: 900, run: async page => {
+        await page.getByText('Booking 2').click()
+        await page.getByText('Selected: Booking 2').waitFor()
+    } },
+    'schemainputs': { example: 'SchemaInputsExample', width: 640 },
     'jsonschemaform': { example: 'JsonSchemaForms', width: 760 },
     'jsonschemaform-errors': { example: 'JsonSchemaForms', width: 760, run: async page => {
         await page.locator('#example input[type=text]').first().fill('')
@@ -83,12 +88,13 @@ const shots = {
     } },
     'modaldialog': { example: 'ModalDialogs', width: 800, height: 420, full: true, run: click('Open Dialog') },
     'slideover': { example: 'SlideOvers', width: 900, height: 520, full: true, run: click('Open Panel') },
-    'confirmdelete': { example: 'ConfirmDeletes', width: 360, run: page => page.locator('#confirmDelete').check() },
+    'confirmdelete': { example: 'ConfirmDeletes', width: 360, run: page => page.locator('#example input[type=checkbox]').check() },
     'ensureaccess': { example: 'EnsureAccesses', width: 900, height: 420, full: true, user: null },
     'buttons': { example: 'Buttons', width: 560, run: click('Clicked 0 times') },
     'buttons-styles': { example: 'ButtonStyles', width: 760 },
     'links': { example: 'Links', width: 480 },
     'breadcrumbs': { example: 'BreadcrumbLinks', width: 480 },
+    'tabs': { example: 'TabsExample', width: 640, run: page => page.getByRole('tab', { name: 'Room Service' }).click() },
     'navlist': { example: 'NavLists', width: 640 },
     'headings': { example: 'Headings', width: 480 },
     'darkmodetoggle': { example: 'DarkModeToggles', width: 200 },

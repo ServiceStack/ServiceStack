@@ -1,0 +1,26 @@
+@inherits SchemaComponentBase
+
+<ErrorSummary ExplicitStatus=@error />
+
+@if (schema != null)
+{
+    <SchemaResults Model="Booking" Schema=@schema QueryType="typeof(QueryBookings)" PrefsKey="booking-picker" Take="10"
+                   SelectedColumns=@columns ShowDownloadCsv="true" RowSelected="row => selected = row" />
+}
+
+<p class="mt-4">Selected: @(selected?.Name ?? "none")</p>
+
+@code {
+    AutoSchema? schema;
+    ResponseStatus? error;
+    Booking? selected;
+    List<string> columns = new() { "Id", "Name", "RoomType", "Cost" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        var api = await LoadAutoSchemaAsync(nameof(Booking));
+        schema = api.Response;
+        error = api.Error;
+    }
+}

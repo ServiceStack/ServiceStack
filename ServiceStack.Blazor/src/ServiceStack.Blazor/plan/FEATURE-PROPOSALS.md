@@ -116,7 +116,7 @@ Apps can serialize requests or wrap a custom component today. Preserve old virtu
 
 ## BLAZOR-004: Accessible overlays, comboboxes and keyboard lifetimes
 
-- **Status:** Proposed. **Owner:** ServiceStack.Blazor. **Participant:** core ServiceStack owns the companion JS file.
+- **Status:** Partly accepted 2026-12-30, see [accepted improvements](FEATURE-IMPROVEMENTS.md#blazor-004-accessible-overlays-comboboxes-and-keyboard-lifetimes). **Owner:** ServiceStack.Blazor. **Participant:** core ServiceStack owns the companion JS file.
 - **Value:** Make dialogs, lookup selection and generated CRUD workflows predictable for keyboard and assistive-technology users.
 - **Effort/confidence:** Medium, phased by component. Source observations are concrete; this review did not perform a browser or accessibility conformance audit.
 

@@ -110,6 +110,14 @@ public static class CssDefaults
         public const string SizeClass = "sm:max-w-prose lg:max-w-screen-md xl:max-w-screen-lg 2xl:max-w-screen-xl sm:w-full";
     }
 
+    public static class Tabs
+    {
+        public const string TabClass = "-mb-px flex-1 cursor-pointer whitespace-nowrap border-b-2 px-4 py-4 text-center text-sm font-medium";
+        public const string ActiveTabClass = "border-indigo-500 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400";
+        public const string InactiveTabClass = "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200";
+        public const string BodyClass = "p-4";
+    }
+
     public static class SlideOver
     {
         public const string SlideOverClass = "relative z-10";

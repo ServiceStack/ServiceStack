@@ -1,7 +1,7 @@
 ﻿@inherits UiComponentBase
 
-<input id="confirmDelete" type="checkbox" @bind-value="confirmDelete" class="@CheckboxClasses">
-<label for="confirmDelete" class="@LabelClasses">@ConfirmLabel</label>
+<input id=@checkboxId type="checkbox" @bind-value="confirmDelete" class="@CheckboxClasses">
+<label for=@checkboxId class="@LabelClasses">@ConfirmLabel</label>
 <button type="button" disabled=@(!confirmDelete) @onclick="OnDelete"
         class=@ClassNames(ButtonClasses,
         confirmDelete? EnabledClasses : DisabledClasses, Class)>

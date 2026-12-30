@@ -23,7 +23,7 @@
                                 {
                                     var allowFiltering = AllowFiltering && column.AllowFiltering && !TextUtils.IsComplexType(column.FieldType) && !column.IsComputed;
                                     var isOpen = column == ShowFilters;
-                                    <td class=@ClassNames(column.VisibleFrom != null ? $"hidden {column.VisibleFrom.Value.ToBreakpointCellClass()}" : null,
+                                    <td role="columnheader" aria-sort=@AriaSort(column) class=@ClassNames(column.VisibleFrom != null ? $"hidden {column.VisibleFrom.Value.ToBreakpointCellClass()}" : null,
                                         column.HeaderClass ?? ClassNames(TableHeaderCellClass, isOpen ? "text-gray-900 dark:text-gray-50" : "text-gray-500 dark:text-gray-400", column.@class))>
 
                                         @if (!allowFiltering)
@@ -34,10 +34,10 @@
                                         }
                                         else
                                         {
-                                            <div @onclick="e => OnHeaderSelected(e, column)" class="flex justify-between items-center cursor-pointer hover:text-gray-900 dark:hover:text-gray-50">
+                                            <button type="button" @ref="headerButtons[column]" @onclick="e => OnHeaderSelected(e, column)" aria-haspopup="dialog" style="text-transform:inherit" class="flex w-full justify-between items-center cursor-pointer hover:text-gray-900 dark:hover:text-gray-50">
                                                 @column.HeaderTemplate
                                                 <SettingsIcons Column=@column IsOpen=isOpen />
-                                            </div>
+                                            </button>
                                         }
                                     </td>
                                 }
@@ -48,7 +48,7 @@
                             @{ var i = 0; }
                             @foreach (var item in Items)
                             {
-                                <tr @key="item.GetHashCode()"
+                                <tr @key="item.GetHashCode()" tabindex=@(AllowSelection ? 0 : null)
                                     class=@ClassNames(CssDefaults.Grid.GetTableRowClass(TableStyle, i++, IsSelected(item), AllowSelection), RowClass?.Invoke(item, i))
                                     @onclick="e => OnRowSelected(e, item)">
                                     @foreach (var column in VisibleColumns)

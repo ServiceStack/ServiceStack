@@ -3,7 +3,8 @@
 @typeparam Model
 @inherits UiComponentBase
 
-<div class="fixed z-20 inset-0 overflow-y-auto" @onclick="onDone">
+<div class="fixed z-20 inset-0 overflow-y-auto" role="dialog" aria-modal="true" aria-label=@($"Sort and filter {Column.Name}") @onclick="onDone">
+    <DialogFocus Close="onDone" />
     <div class="absolute" style=@(TopLeft != null ? $"top:{TopLeft.Value.Y}px;left:{TopLeft.Value.X}px" : "") @onclick:stopPropagation="true">
         <div class="absolute top-0 right-0 bg-white dark:bg-black border dark:border-gray-800 rounded normal-case text-sm shadow w-80">
             <div class="p-4">

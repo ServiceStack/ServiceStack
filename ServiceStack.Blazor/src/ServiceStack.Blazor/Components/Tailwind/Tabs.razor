@@ -1,0 +1,26 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+@implements IDisposable
+
+<CascadingValue IsFixed="true" Value="this">@ChildContent</CascadingValue>
+
+<div class=@(@class)>
+    <div class="overflow-x-auto">
+        <div role="tablist" aria-label=@Label class="flex w-max min-w-full border-b border-gray-200 dark:border-gray-700">
+            @foreach (var tab in tabs)
+            {
+                var active = tab == ActiveTab;
+                <a @key=@tab @ref="tab.Element" href=@HrefOf(tab) id=@TabId(tab) role="tab" aria-selected=@(active ? "true" : "false")
+                   aria-controls=@(active ? PanelId : null) tabindex=@(active ? 0 : -1)
+                   @onclick="() => SelectAsync(tab)" @onclick:preventDefault @onkeydown="e => OnKeyDownAsync(e, tab)"
+                   class=@ClassNames(TabClass, active ? ActiveTabClass : InactiveTabClass)>@tab.Text</a>
+            }
+        </div>
+    </div>
+    @if (ActiveTab is { } selected)
+    {
+        <div @key=@selected id=@PanelId role="tabpanel" aria-labelledby=@TabId(selected) class=@BodyClass>
+            @selected.ChildContent
+        </div>
+    }
+</div>

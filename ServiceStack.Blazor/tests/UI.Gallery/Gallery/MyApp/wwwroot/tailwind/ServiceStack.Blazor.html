@@ -282,7 +282,7 @@ else
 {
 <SchemaModals>
 <SchemaResults @key=@schema @ref="results" Model="Model" Schema=@schema QueryType=@queryType Query=@query QueryChanged="OnQueryChanged"
-Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns UserTimeZone=@TimeZone
+Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns ShowDownloadCsv=@ShowDownloadCsv ShowCopyApiUrl=@ShowCopyApiUrl UserTimeZone=@TimeZone
 RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, OnRowSelected) : default)>
 <Toolbar>
 @if (schema.Create != null)
@@ -294,7 +294,7 @@ RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, 
 </SchemaResults>
 @if (form is { } f)
 {
-<ModalDialog @key=@f Id="autoForm" Show="true" Close="CloseForm" SizeClass=@ModalSizeClass>
+<ModalDialog @key=@f Id="autoForm" Show="true" Close="TryCloseForm" SizeClass=@ModalSizeClass>
 <form @onsubmit="SubmitAsync">
 <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
 <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@f.Schema.Title</h3>
@@ -309,6 +309,12 @@ RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, 
 ReadOnlyField=@(f.IsNew ? null : schema.PrimaryKey) />
 </div>
 <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex items-center gap-2">
+@if (f.ConfirmDiscard)
+{
+<DiscardChanges Keep="() => f.ConfirmDiscard = false" Discard="CloseForm" />
+}
+else
+{
 @if (!f.IsNew && schema.Delete != null)
 {
 <ConfirmDelete OnDelete="DeleteAsync">@(schema.Delete.SubmitLabel ?? "Delete")</ConfirmDelete>
@@ -316,6 +322,7 @@ ReadOnlyField=@(f.IsNew ? null : schema.PrimaryKey) />
 <span class="flex-1"></span>
 <SecondaryButton @onclick="CloseForm">Cancel</SecondaryButton>
 <PrimaryButton type="submit" disabled=@saving>@(f.Schema.SubmitLabel ?? "Submit")</PrimaryButton>
+}
 </div>
 </form>
 </ModalDialog>
@@ -399,6 +406,27 @@ var (column, rule) = SchemaQuery.Describe(key, columnNames, FilterDefinitions) ?
 </div>
 }
 <span class="flex-1"></span>
+@if (ShowDownloadCsv)
+{
+<a href=@CreateApiUrl(csv: true) download title="Download CSV" class=@ToolbarButtonClass>
+<svg class="w-5 h-5 mr-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M28.781 4.405h-10.13V2.018L2 4.588v22.527l16.651 2.868v-3.538h10.13A1.162 1.162 0 0 0 30 25.349V5.5a1.162 1.162 0 0 0-1.219-1.095zm.16 21.126H18.617l-.017-1.889h2.487v-2.2h-2.506l-.012-1.3h2.518v-2.2H18.55l-.012-1.3h2.549v-2.2H18.53v-1.3h2.557v-2.2H18.53v-1.3h2.557v-2.2H18.53v-2h10.411z" fill="#20744a" fill-rule="evenodd" /><path fill="#20744a" d="M22.487 7.439h4.323v2.2h-4.323z" /><path fill="#20744a" d="M22.487 10.94h4.323v2.2h-4.323z" /><path fill="#20744a" d="M22.487 14.441h4.323v2.2h-4.323z" /><path fill="#20744a" d="M22.487 17.942h4.323v2.2h-4.323z" /><path fill="#20744a" d="M22.487 21.443h4.323v2.2h-4.323z" /><path fill="#fff" fill-rule="evenodd" d="M6.347 10.673l2.146-.123l1.349 3.709l1.594-3.862l2.146-.123l-2.606 5.266l2.606 5.279l-2.269-.153l-1.532-4.024l-1.533 3.871l-2.085-.184l2.422-4.663l-2.238-4.993z" /></svg>
+<span class="text-green-900 dark:text-green-100">Excel</span>
+</a>
+}
+@if (ShowCopyApiUrl)
+{
+<button type="button" @onclick="CopyApiUrlAsync" title="Copy API URL" class=@ToolbarButtonClass>
+@if (copied)
+{
+<svg class="w-5 h-5 mr-1 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+}
+else
+{
+<svg class="w-5 h-5 mr-1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none"><path d="M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></g></svg>
+}
+<span class="whitespace-nowrap">Copy URL</span>
+</button>
+}
 @Toolbar
 </div>
 @if (error != null)
@@ -449,6 +477,26 @@ else
 <JsonSchemaNode Schema=@Schema Value=@root ValueChanged="OnChanged" Bare=@(!Wrapper) />
 </CascadingValue>
 </div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+@* Asks before closing a form that's been edited, in place of its buttons *@
+<div role="alert" class="flex-1 flex flex-wrap items-center justify-end gap-2">
+<span class="flex-1 text-sm font-medium text-gray-900 dark:text-gray-100">Discard changes?</span>
+<span tabindex="-1" class="focus:outline-none" @ref="keep"><SecondaryButton @onclick="Keep">Keep editing</SecondaryButton></span>
+<PrimaryButton type="button" Style="ButtonStyle.Red" @onclick="Discard">Discard</PrimaryButton>
+</div>
+@code {
+[Parameter, EditorRequired] public EventCallback Keep { get; set; }
+[Parameter, EditorRequired] public EventCallback Discard { get; set; }
+ElementReference keep;
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+await base.OnAfterRenderAsync(firstRender);
+// The buttons it replaces could've had focus
+if (firstRender)
+await keep.FocusAsync(preventScroll: true);
+}
+}
 @namespace ServiceStack.Blazor.Components.Tailwind
 @inherits SchemaComponentBase
 <div class=@ClassNames("lookup-field", @class)>
@@ -634,7 +682,8 @@ class="inline-flex items-center px-2.5 py-1.5 border border-gray-300 shadow-sm t
 @namespace ServiceStack.Blazor.Components.Tailwind
 @typeparam Model
 @inherits UiComponentBase
-<div class="fixed z-20 inset-0 overflow-y-auto" @onclick="onDone">
+<div class="fixed z-20 inset-0 overflow-y-auto" role="dialog" aria-modal="true" aria-label=@($"Sort and filter {Column.Name}") @onclick="onDone">
+<DialogFocus Close="onDone" />
 <div class="absolute" style=@(TopLeft != null ? $"top:{TopLeft.Value.Y}px;left:{TopLeft.Value.X}px" : "") @onclick:stopPropagation="true">
 <div class="absolute top-0 right-0 bg-white dark:bg-black border dark:border-gray-800 rounded normal-case text-sm shadow w-80">
 <div class="p-4">
@@ -812,7 +861,7 @@ Cancel
 {
 var allowFiltering = AllowFiltering && column.AllowFiltering && !TextUtils.IsComplexType(column.FieldType) && !column.IsComputed;
 var isOpen = column == ShowFilters;
-<td class=@ClassNames(column.VisibleFrom != null ? $"hidden {column.VisibleFrom.Value.ToBreakpointCellClass()}" : null,
+<td role="columnheader" aria-sort=@AriaSort(column) class=@ClassNames(column.VisibleFrom != null ? $"hidden {column.VisibleFrom.Value.ToBreakpointCellClass()}" : null,
 column.HeaderClass ?? ClassNames(TableHeaderCellClass, isOpen ? "text-gray-900 dark:text-gray-50" : "text-gray-500 dark:text-gray-400", column.@class))>
 @if (!allowFiltering)
 {
@@ -822,10 +871,10 @@ column.HeaderClass ?? ClassNames(TableHeaderCellClass, isOpen ? "text-gray-900 d
 }
 else
 {
-<div @onclick="e => OnHeaderSelected(e, column)" class="flex justify-between items-center cursor-pointer hover:text-gray-900 dark:hover:text-gray-50">
+<button type="button" @ref="headerButtons[column]" @onclick="e => OnHeaderSelected(e, column)" aria-haspopup="dialog" style="text-transform:inherit" class="flex w-full justify-between items-center cursor-pointer hover:text-gray-900 dark:hover:text-gray-50">
 @column.HeaderTemplate
 <SettingsIcons Column=@column IsOpen=isOpen />
-</div>
+</button>
 }
 </td>
 }
@@ -835,7 +884,7 @@ else
 @{ var i = 0; }
 @foreach (var item in Items)
 {
-<tr @key="item.GetHashCode()"
+<tr @key="item.GetHashCode()" tabindex=@(AllowSelection ? 0 : null)
 class=@ClassNames(CssDefaults.Grid.GetTableRowClass(TableStyle, i++, IsSelected(item), AllowSelection), RowClass?.Invoke(item, i))
 @onclick="e => OnRowSelected(e, item)">
 @foreach (var column in VisibleColumns)
@@ -878,6 +927,10 @@ _ => "focus:ring-2 focus:ring-offset-2 text-white bg-indigo-600 hover:bg-indigo-
 };
 public static string Classes(ButtonStyle style) => BaseClass + " " + GetStyleClass(style);
 }
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+@implements IAsyncDisposable
+<span @ref="marker" hidden></span>
 @inherits UiComponentBase
 @if (!string.IsNullOrEmpty(prerenderedHtml))
 {
@@ -937,6 +990,7 @@ else
 </nav>
 @inherits UiComponentBase
 <div @onclick="Close" id=@Id aria-labelledby="modal-title" role="dialog" aria-modal="true" class=@ClassNames("relative z-10", DialogTransition.DisplayClass)>
+<DialogFocus Active=@Show Close="Close" />
 <div class=@ClassNames("fixed inset-0 bg-gray-500/75 dark:bg-gray-400/75 transition-opacity", DialogTransition.Class)></div>
 <div class="fixed inset-0 z-10 overflow-y-auto">
 <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
@@ -1795,7 +1849,7 @@ else if (!string.IsNullOrEmpty(UseHelp))
 <input id=@Id type="text" @bind-value="txtValue" @bind-value:event="oninput" class=@ClassNames("block w-full sm:text-sm rounded-md dark:text-white dark:bg-gray-900",
 CssClass("shadow-sm focus:ring-indigo-500 focus:border-indigo-500 border-gray-300 dark:border-gray-600",
 "pr-10 border-red-300 text-red-900 placeholder-red-300 focus:outline-none focus:ring-red-500 focus:border-red-500"))
-role="combobox" aria-controls="options" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder=@(Multiple || Value == null ? placeholder : "")
+role="combobox" aria-controls=@($"{Id}-options") aria-expanded=@(showPopup ? "true" : "false") autocomplete="off" spellcheck="false" placeholder=@(Multiple || Value == null ? placeholder : "")
 @onkeydown="OnKeyDownAsync" @onkeyup="OnKeyUp" @onclick="update" @onpaste="OnPasteAsync" @attributes="IncludeAttributes">
 <button type="button" @onclick="toggle" class="absolute inset-y-0 right-0 flex items-center rounded-r-md px-2 focus:outline-none" tabindex="-1">
 <svg class="h-5 w-5 text-gray-400 dark:text-gray-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
@@ -1805,11 +1859,11 @@ role="combobox" aria-controls="options" aria-expanded="false" autocomplete="off"
 @if (showPopup)
 {
 <ul class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white dark:bg-black py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm"
-@onkeydown="OnKeyDownAsync" id=@("{Id}-options") role="listbox">
+@onkeydown="OnKeyDownAsync" id=@($"{Id}-options") role="listbox">
 @foreach (var option in FilteredValues)
 {
 <li class=@ClassNames(option.Equals(active) ? "active bg-indigo-600 text-white" : "text-gray-900 dark:text-gray-100", "relative cursor-default select-none py-2 pl-3 pr-9")
-@onmouseover="_ => setActive(option)" @onclick="_ => select(option)" role="option" tabindex="-1">
+@onmouseover="_ => setActive(option)" @onclick="_ => select(option)" role="option" aria-selected=@(Values.Contains(option) ? "true" : "false") tabindex="-1">
 @Item!(option)
 @if (Values.Contains(option))
 {
@@ -1885,6 +1939,7 @@ else if (Notes != null)
 else
 {
 <div class=@ClassNames("relative z-10", @class) aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+<DialogFocus Close="OnDone" />
 <div class="">
 <div class="">
 <div class="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10 sm:pl-16">
@@ -2179,6 +2234,7 @@ else if (Notes != null)
 else
 {
 <div class=@ClassNames("relative z-10", @class) aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+<DialogFocus Close="OnDone" />
 <div class="">
 <div class="">
 <div class="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10 sm:pl-16">
@@ -2391,8 +2447,8 @@ else if (!string.IsNullOrEmpty(UseHelp))
 }
 </div>
 @inherits UiComponentBase
-<input id="confirmDelete" type="checkbox" @bind-value="confirmDelete" class="@CheckboxClasses">
-<label for="confirmDelete" class="@LabelClasses">@ConfirmLabel</label>
+<input id=@checkboxId type="checkbox" @bind-value="confirmDelete" class="@CheckboxClasses">
+<label for=@checkboxId class="@LabelClasses">@ConfirmLabel</label>
 <button type="button" disabled=@(!confirmDelete) @onclick="OnDelete"
 class=@ClassNames(ButtonClasses,
 confirmDelete? EnabledClasses : DisabledClasses, Class)>
@@ -2449,6 +2505,30 @@ else if (!string.IsNullOrEmpty(UseHelp))
 <p id=@($"{Id}-description") class="text-gray-500">@UseHelp</p>
 }
 </div>
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+@implements IDisposable
+<CascadingValue IsFixed="true" Value="this">@ChildContent</CascadingValue>
+<div class=@(@class)>
+<div class="overflow-x-auto">
+<div role="tablist" aria-label=@Label class="flex w-max min-w-full border-b border-gray-200 dark:border-gray-700">
+@foreach (var tab in tabs)
+{
+var active = tab == ActiveTab;
+<a @key=@tab @ref="tab.Element" href=@HrefOf(tab) id=@TabId(tab) role="tab" aria-selected=@(active ? "true" : "false")
+aria-controls=@(active ? PanelId : null) tabindex=@(active ? 0 : -1)
+@onclick="() => SelectAsync(tab)" @onclick:preventDefault @onkeydown="e => OnKeyDownAsync(e, tab)"
+class=@ClassNames(TabClass, active ? ActiveTabClass : InactiveTabClass)>@tab.Text</a>
+}
+</div>
+</div>
+@if (ActiveTab is { } selected)
+{
+<div @key=@selected id=@PanelId role="tabpanel" aria-labelledby=@TabId(selected) class=@BodyClass>
+@selected.ChildContent
+</div>
+}
+</div>
 @inherits UiComponentLiteBase
 <h3 class=@ClassNames(Classes, Class) @attributes="AdditionalAttributes">@ChildContent</h3>
 @code {
@@ -2457,6 +2537,7 @@ public static string Classes { get; set; } = "mb-4 text-2xl font-semibold text-g
 }
 @inherits BlazorComponentBase
 <div class=@SlideOverClass aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+<DialogFocus Close="CloseAsync" />
 <div class="">
 <div class="">
 <div class=@DialogClass>
@@ -3022,6 +3103,14 @@ public partial class AutoQuerySchema<Model> : SchemaComponentBase, IDisposable
 [Parameter] public RenderFragment? Columns { get; set; }
 [Parameter] public RenderFragment? ToolbarButtons { get; set; }
 /// <summary>
+/// Show a button to download all matching rows
+/// </summary>
+[Parameter] public bool ShowDownloadCsv { get; set; } = true;
+/// <summary>
+/// Show a button to copy the URL of the API request
+/// </summary>
+[Parameter] public bool ShowCopyApiUrl { get; set; } = true;
+/// <summary>
 /// Rows per page, until the user chooses their own in Query Preferences
 /// </summary>
 [Parameter] public int Take { get; set; } = ApiPrefs.DefaultTake;
@@ -3041,7 +3130,22 @@ public bool IsNew { get; init; }
 public ApiSchema Schema { get; init; } = default!;
 public Model? Row { get; init; }
 public string? Key { get; init; }
-public JsonObject Data { get; set; } = new();
+JsonObject data = new();
+string initial = "";
+public JsonObject Data
+{
+get => data;
+set => (data, initial) = (value, StateOf(value));
+}
+public bool IsChanged => Files.Count > 0 || StateOf(data) != initial;
+/// Whether the user is being asked to discard their changes
+public bool ConfirmDiscard { get; set; }
+// Inputs can use different values when they're empty
+static string StateOf(JsonObject data) => string.Join('/n', data
+.Select(x => (x.Key, Value: x.Value is JsonValue value ? value.ToString() : x.Value?.ToJsonString()))
+.Where(x => x.Value is not (null or "" or "false" or "[]" or "{}"))
+.OrderBy(x => x.Key, StringComparer.Ordinal)
+.Select(x => $"{x.Key}={x.Value}"));
 public Dictionary<string, InputFileChangeEventArgs> Files { get; } = new();
 public ResponseStatus? Status { get; set; }
 }
@@ -3193,6 +3297,14 @@ void OnRowSelected(Model row)
 {
 if (KeyOf(row) is { } key)
 Navigate((Edit, key), (New, null));
+}
+/// Ask before losing changes when the dialog is closed without using its buttons
+void TryCloseForm()
+{
+if (form is { IsChanged: true } f)
+f.ConfirmDiscard = true;
+else
+CloseForm();
 }
 void CloseForm()
 {
@@ -3364,6 +3476,7 @@ await Success.InvokeAsync(api.Response);
 }
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 namespace ServiceStack.Blazor.Components.Tailwind;
 /// <summary>
 /// A grid of results from an AutoQuery API with paging, sorting, filters and preferences, that's generated from its schema
@@ -3372,6 +3485,7 @@ namespace ServiceStack.Blazor.Components.Tailwind;
 public partial class SchemaResults<Model> : SchemaComponentBase
 {
 [Inject] public LocalStorage LocalStorage { get; set; } = default!;
+[Inject] public NavigationManager NavigationManager { get; set; } = default!;
 [Parameter, EditorRequired] public AutoSchema Schema { get; set; } = default!;
 /// <summary>
 /// The AutoQuery API to call
@@ -3400,6 +3514,15 @@ public partial class SchemaResults<Model> : SchemaComponentBase
 /// </summary>
 [Parameter] public RenderFragment? Columns { get; set; }
 [Parameter] public RenderFragment? Toolbar { get; set; }
+/// <summary>
+/// Show a button to download all matching rows
+/// </summary>
+[Parameter] public bool ShowDownloadCsv { get; set; }
+/// <summary>
+/// Show a button to copy the URL of the API request
+/// </summary>
+[Parameter] public bool ShowCopyApiUrl { get; set; }
+[Parameter] public string ToolbarButtonClass { get; set; } = CssUtils.Tailwind.ToolbarButtonClass;
 [Parameter] public EventCallback<Model> RowSelected { get; set; }
 [Parameter] public EventCallback<List<Model>> Loaded { get; set; }
 [Parameter] public TimeZoneInfo? UserTimeZone { get; set; }
@@ -3413,6 +3536,7 @@ ResponseStatus? error;
 int total;
 bool loaded;
 bool showPrefs;
+bool copied;
 string? lastQuery;
 int take => prefs.Take > 0 ? prefs.Take : Take;
 bool canPrev => Query.Skip > 0;
@@ -3520,6 +3644,39 @@ catch (Exception e)
 {
 return ApiResult.CreateError<QueryResponse<Model>>(e);
 }
+}
+/// <summary>
+/// The URL to call the AutoQuery API with the current filters and sort order, for the current page or for all rows in CSV
+/// </summary>
+public string CreateApiUrl(bool csv = false)
+{
+// In process APIs are in the same App
+var baseUrl = UseGateway && !OperatingSystem.IsBrowser() ? NavigationManager.BaseUri : Client.BaseUri;
+var url = baseUrl.CombineWith(QueryType.ToApiUrl());
+foreach (var (key, value) in Query.Filters)
+url = url.AddQueryParam(key, value);
+if (Query.OrderBy != "")
+url = url.AddQueryParam("orderBy", Query.OrderBy);
+return csv
+? url.AddQueryParam("format", "csv")
+: url.AddQueryParam("skip", Query.Skip).AddQueryParam("take", take).AddQueryParam("include", "total");
+}
+async Task CopyApiUrlAsync()
+{
+try
+{
+await JS.InvokeVoidAsync("navigator.clipboard.writeText", CreateApiUrl());
+}
+catch (JSException e)
+{
+// Browsers only allow it on secure pages
+BlazorUtils.LogError(e, "Could not copy API URL: {0}", e.Message);
+return;
+}
+copied = true;
+StateHasChanged();
+await Task.Delay(3000);
+copied = false;
 }
 async Task SetQuery(SchemaQuery query)
 {
@@ -3711,6 +3868,13 @@ public const string SubHeadingClass = "mt-1 text-sm text-gray-500 dark:text-gray
 public static class Modal
 {
 public const string SizeClass = "sm:max-w-prose lg:max-w-screen-md xl:max-w-screen-lg 2xl:max-w-screen-xl sm:w-full";
+}
+public static class Tabs
+{
+public const string TabClass = "-mb-px flex-1 cursor-pointer whitespace-nowrap border-b-2 px-4 py-4 text-center text-sm font-medium";
+public const string ActiveTabClass = "border-indigo-500 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400";
+public const string InactiveTabClass = "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200";
+public const string BodyClass = "p-4";
 }
 public static class SlideOver
 {

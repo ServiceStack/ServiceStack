@@ -513,10 +513,27 @@ public partial class AutoQueryGrid<Model> : AuthBlazorComponentBase, IDisposable
     }
     public void Dispose()
     {
-        dotnetRef?.Dispose();
+        if (dotnetRef != null)
+            _ = DisposeKeyNavAsync(dotnetRef);
         if (MonitorNavigationChanges)
         {
             NavigationManager.LocationChanged -= HandleLocationChanged;
+        }
+    }
+
+    async Task DisposeKeyNavAsync(DotNetObjectReference<AutoQueryGrid<Model>> keyNavRef)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("JS.disposeKeyNav", keyNavRef);
+        }
+        catch (Exception e) when (e is JSException or JSDisconnectedException or OperationCanceledException or ObjectDisposedException)
+        {
+            // Its page is already closed
+        }
+        finally
+        {
+            keyNavRef.Dispose();
         }
     }
 

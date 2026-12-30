@@ -1,0 +1,24 @@
+@namespace ServiceStack.Blazor.Components.Tailwind
+@inherits UiComponentBase
+
+@* Asks before closing a form that's been edited, in place of its buttons *@
+<div role="alert" class="flex-1 flex flex-wrap items-center justify-end gap-2">
+    <span class="flex-1 text-sm font-medium text-gray-900 dark:text-gray-100">Discard changes?</span>
+    <span tabindex="-1" class="focus:outline-none" @ref="keep"><SecondaryButton @onclick="Keep">Keep editing</SecondaryButton></span>
+    <PrimaryButton type="button" Style="ButtonStyle.Red" @onclick="Discard">Discard</PrimaryButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback Keep { get; set; }
+    [Parameter, EditorRequired] public EventCallback Discard { get; set; }
+
+    ElementReference keep;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+        // The buttons it replaces could've had focus
+        if (firstRender)
+            await keep.FocusAsync(preventScroll: true);
+    }
+}

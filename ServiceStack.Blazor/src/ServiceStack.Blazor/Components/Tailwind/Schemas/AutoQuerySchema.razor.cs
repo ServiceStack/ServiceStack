@@ -42,6 +42,14 @@ public partial class AutoQuerySchema<Model> : SchemaComponentBase, IDisposable
     [Parameter] public RenderFragment? Columns { get; set; }
     [Parameter] public RenderFragment? ToolbarButtons { get; set; }
     /// <summary>
+    /// Show a button to download all matching rows
+    /// </summary>
+    [Parameter] public bool ShowDownloadCsv { get; set; } = true;
+    /// <summary>
+    /// Show a button to copy the URL of the API request
+    /// </summary>
+    [Parameter] public bool ShowCopyApiUrl { get; set; } = true;
+    /// <summary>
     /// Rows per page, until the user chooses their own in Query Preferences
     /// </summary>
     [Parameter] public int Take { get; set; } = ApiPrefs.DefaultTake;
@@ -62,7 +70,23 @@ public partial class AutoQuerySchema<Model> : SchemaComponentBase, IDisposable
         public ApiSchema Schema { get; init; } = default!;
         public Model? Row { get; init; }
         public string? Key { get; init; }
-        public JsonObject Data { get; set; } = new();
+        JsonObject data = new();
+        string initial = "";
+        public JsonObject Data
+        {
+            get => data;
+            set => (data, initial) = (value, StateOf(value));
+        }
+        public bool IsChanged => Files.Count > 0 || StateOf(data) != initial;
+        /// Whether the user is being asked to discard their changes
+        public bool ConfirmDiscard { get; set; }
+
+        // Inputs can use different values when they're empty
+        static string StateOf(JsonObject data) => string.Join('\n', data
+            .Select(x => (x.Key, Value: x.Value is JsonValue value ? value.ToString() : x.Value?.ToJsonString()))
+            .Where(x => x.Value is not (null or "" or "false" or "[]" or "{}"))
+            .OrderBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => $"{x.Key}={x.Value}"));
         public Dictionary<string, InputFileChangeEventArgs> Files { get; } = new();
         public ResponseStatus? Status { get; set; }
     }
@@ -234,6 +258,15 @@ public partial class AutoQuerySchema<Model> : SchemaComponentBase, IDisposable
     {
         if (KeyOf(row) is { } key)
             Navigate((Edit, key), (New, null));
+    }
+
+    /// Ask before losing changes when the dialog is closed without using its buttons
+    void TryCloseForm()
+    {
+        if (form is { IsChanged: true } f)
+            f.ConfirmDiscard = true;
+        else
+            CloseForm();
     }
 
     void CloseForm()

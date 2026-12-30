@@ -16,7 +16,7 @@ else
 {
     <SchemaModals>
         <SchemaResults @key=@schema @ref="results" Model="Model" Schema=@schema QueryType=@queryType Query=@query QueryChanged="OnQueryChanged"
-                       Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns UserTimeZone=@TimeZone
+                       Take=@Take PrefsKey=@($"auto:prefs:{Id}") SelectedColumns=@SelectedColumns Columns=@Columns ShowDownloadCsv=@ShowDownloadCsv ShowCopyApiUrl=@ShowCopyApiUrl UserTimeZone=@TimeZone
                        RowSelected=@(schema.Update != null ? EventCallback.Factory.Create<Model>(this, OnRowSelected) : default)>
             <Toolbar>
                 @if (schema.Create != null)
@@ -29,7 +29,7 @@ else
 
         @if (form is { } f)
         {
-            <ModalDialog @key=@f Id="autoForm" Show="true" Close="CloseForm" SizeClass=@ModalSizeClass>
+            <ModalDialog @key=@f Id="autoForm" Show="true" Close="TryCloseForm" SizeClass=@ModalSizeClass>
                 <form @onsubmit="SubmitAsync">
                     <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
                         <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">@f.Schema.Title</h3>
@@ -44,13 +44,20 @@ else
                                           ReadOnlyField=@(f.IsNew ? null : schema.PrimaryKey) />
                     </div>
                     <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-700 flex items-center gap-2">
-                        @if (!f.IsNew && schema.Delete != null)
+                        @if (f.ConfirmDiscard)
                         {
-                            <ConfirmDelete OnDelete="DeleteAsync">@(schema.Delete.SubmitLabel ?? "Delete")</ConfirmDelete>
+                            <DiscardChanges Keep="() => f.ConfirmDiscard = false" Discard="CloseForm" />
                         }
-                        <span class="flex-1"></span>
-                        <SecondaryButton @onclick="CloseForm">Cancel</SecondaryButton>
-                        <PrimaryButton type="submit" disabled=@saving>@(f.Schema.SubmitLabel ?? "Submit")</PrimaryButton>
+                        else
+                        {
+                            @if (!f.IsNew && schema.Delete != null)
+                            {
+                                <ConfirmDelete OnDelete="DeleteAsync">@(schema.Delete.SubmitLabel ?? "Delete")</ConfirmDelete>
+                            }
+                            <span class="flex-1"></span>
+                            <SecondaryButton @onclick="CloseForm">Cancel</SecondaryButton>
+                            <PrimaryButton type="submit" disabled=@saving>@(f.Schema.SubmitLabel ?? "Submit")</PrimaryButton>
+                        }
                     </div>
                 </form>
             </ModalDialog>

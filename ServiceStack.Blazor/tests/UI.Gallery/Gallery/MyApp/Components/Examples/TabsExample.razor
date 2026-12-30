@@ -1,0 +1,15 @@
+<Tabs Label="Booking">
+    <Tab Name="Details">
+        <TextInput @bind-Value="name" Id="name" Label="Guest" />
+    </Tab>
+    <Tab Name="RoomService">
+        <p>Breakfast at 8:00 AM</p>
+    </Tab>
+    <Tab Name="Invoices" Title="Invoices (2)">
+        <TextLink href="/invoices/1">March</TextLink>, <TextLink href="/invoices/2">April</TextLink>
+    </Tab>
+</Tabs>
+
+@code {
+    string? name = "First Booking!";
+}

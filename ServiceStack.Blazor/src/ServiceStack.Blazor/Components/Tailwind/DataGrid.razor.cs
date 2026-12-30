@@ -88,6 +88,14 @@ public partial class DataGrid<Model> : UiComponentBase
     Column<Model>? ShowFilters { get; set; }
     public DOMRect? ShowFiltersTopLeft { get; set; }
     ElementReference? refResults;
+    readonly Dictionary<Column<Model>, ElementReference> headerButtons = new();
+
+    static string? AriaSort(Column<Model> column) => column.Settings.SortOrder switch
+    {
+        SortOrder.Ascending => "ascending",
+        SortOrder.Descending => "descending",
+        _ => null,
+    };
 
     Model? selectedItem;
     bool IsSelected(Model? item) => selectedItem?.Equals(item) == true;
@@ -112,9 +120,16 @@ public partial class DataGrid<Model> : UiComponentBase
         if (!AllowFiltering) return;
         ShowFilters = column;
         tableRect = await JS.InvokeAsync<DOMRect>("JS.invoke", new object[] { refResults!, "getBoundingClientRect" });
+        // Clicks from the keyboard don't have a position
+        if (e.Detail == 0 && headerButtons.TryGetValue(column, out var button))
+        {
+            var rect = await JS.InvokeAsync<DOMRect>("JS.invoke", new object[] { button, "getBoundingClientRect" });
+            e.ClientX = rect.X + rect.Width / 2;
+            e.ClientY = rect.Y + rect.Height / 2;
+        }
         ShowFiltersTopLeft = FiltersTopLeftResolver?.Invoke(e) ?? new DOMRect
         {
-            X = Math.Floor(e.ClientX + filterDialogWidth / 2),
+            X = Math.Max(Math.Floor(e.ClientX + filterDialogWidth / 2), tableRect.Value.X + filterDialogWidth + 10),
             Y = tableRect.Value.Y + 45,
         };
 

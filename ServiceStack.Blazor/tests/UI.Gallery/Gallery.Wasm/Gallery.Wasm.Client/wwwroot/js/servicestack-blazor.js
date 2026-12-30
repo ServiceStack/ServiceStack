@@ -7,7 +7,9 @@ JS = (function () {
     let isInput = e => e && InputTags.indexOf(e.tagName) !== -1
     let onKeyNav = e => {
         let hasModifierKey = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.code === 'MetaLeft' || e.code === 'MetaRight'
-        if (hasModifierKey || isInput(e.target)) return
+        if (hasModifierKey || e.defaultPrevented || isInput(e.target)) return
+        if (e.target.closest && e.target.closest('[role=tablist]')) return
+        if (e.key === 'Escape' && dialogs.length) return
         if (NavKeys.indexOf(e.key) == -1) return
         e.preventDefault()
         e.stopPropagation()
@@ -15,6 +17,51 @@ JS = (function () {
             dotnetRef.invokeMethodAsync('OnKeyNav', e.key)
         })
     }
+    /* Open dialogs, the last one is on top */
+    let dialogs = []
+    let isVisible = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
+    function focusable(el) {
+        let els = Array.from(el.querySelectorAll('a[href],button,input,select,textarea,[tabindex],[contenteditable=true]'))
+            .filter(e => !e.disabled && e.tabIndex >= 0 && isVisible(e))
+        // only one radio button in a group can be tabbed to
+        return els.filter(e => e.type !== 'radio' || !e.name || e.checked
+            || !els.some(x => x !== e && x.type === 'radio' && x.name === e.name && (x.checked || els.indexOf(x) < els.indexOf(e))))
+    }
+    function onDialogKey(e) {
+        dialogs = dialogs.filter(x => x.el.isConnected)
+        let dialog = dialogs[dialogs.length - 1]
+        if (!dialog || e.defaultPrevented || e.isComposing) return
+        let active = document.activeElement
+        if (e.key === 'Escape') {
+            // closes the options of the input first
+            if (active && active.getAttribute('aria-expanded') === 'true' && active.getAttribute('role') === 'combobox') return
+            e.preventDefault()
+            // send the value of the input being edited
+            if (active && active !== dialog.el && dialog.el.contains(active) && isInput(active)) {
+                active.blur()
+                active.focus({ preventScroll: true })
+            }
+            dialog.dotnetRef.invokeMethodAsync('OnEscape')
+        } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            let els = focusable(dialog.el)
+            let first = els[0] || dialog.el, last = els[els.length - 1] || dialog.el
+            let outside = !dialog.el.contains(active)
+            let next = e.shiftKey
+                ? outside || active === first || active === dialog.el ? last : null
+                : outside || active === last ? first : null
+            if (next) {
+                e.preventDefault()
+                next.focus()
+            }
+        }
+    }
+    /* Rows that can be selected */
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.defaultPrevented && !e.repeat && e.target.matches && e.target.matches('tr[tabindex]')) {
+            e.preventDefault()
+            e.target.click()
+        }
+    })
     let SelectorAliases = { document }
     let el = sel => typeof sel == "string"
         ? SelectorAliases[sel] || document.querySelector(sel)
@@ -137,10 +184,43 @@ JS = (function () {
             }
         },
         disposeKeyNav(dotnetRef) {
-            dotnetRefs = dotnetRefs.filter(x => x != dotnetRef)
+            // each call creates a new object for the same reference
+            dotnetRefs = dotnetRefs.filter(x => x !== dotnetRef && x._id !== dotnetRef._id)
             if (dotnetRefs.length == 0) {
                 document.removeEventListener('keydown', onKeyNav)
             }
+        },
+        /* el is any element inside the dialog */
+        openDialog(id, el, dotnetRef) {
+            el = el && el.closest('[role=dialog]')
+            if (!el || dialogs.some(x => x.id === id)) return
+            let active = document.activeElement
+            let inside = el.contains(active)
+            if (dialogs.length === 0) document.addEventListener('keydown', onDialogKey)
+            dialogs.push({ id, el, dotnetRef, prev: inside ? null : active })
+            let heading = el.querySelector('h1,h2,h3,h4')
+            if (heading) {
+                heading.id = heading.id || `dialog-${id}`
+                el.setAttribute('aria-labelledby', heading.id)
+            }
+            if (inside) return
+            let to = el.querySelector('[autofocus]')
+            if (!to) {
+                to = el
+                el.setAttribute('tabindex', '-1')
+                el.style.outline = 'none'
+            }
+            to.focus({ preventScroll: true })
+        },
+        closeDialog(id) {
+            let dialog = dialogs.find(x => x.id === id)
+            if (!dialog) return
+            dialogs = dialogs.filter(x => x !== dialog)
+            if (dialogs.length === 0) document.removeEventListener('keydown', onDialogKey)
+            let active = document.activeElement
+            // don't take focus from where the user has since moved it to
+            if (active && active !== document.body && !dialog.el.contains(active)) return
+            if (dialog.prev && dialog.prev.isConnected) dialog.prev.focus({ preventScroll: true })
         },
         focusNextElement() {
             let elActive = document.activeElement

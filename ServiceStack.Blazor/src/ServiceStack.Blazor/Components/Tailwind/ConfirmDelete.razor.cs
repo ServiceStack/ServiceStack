@@ -10,6 +10,7 @@ namespace ServiceStack.Blazor.Components.Tailwind;
 /// </remarks>
 public partial class ConfirmDelete : UiComponentBase
 {
+    readonly string checkboxId = $"confirmDelete-{Guid.NewGuid():N}";
     bool confirmDelete;
     [Parameter, EditorRequired] public EventCallback OnDelete { get; set; }
     [Parameter] public string Label { get; set; } = "Delete";

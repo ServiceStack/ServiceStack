@@ -1,0 +1,38 @@
+@using System.Text.Json.Nodes
+@inherits SchemaComponentBase
+
+@if (schema != null)
+{
+    <SchemaModals>
+        <form @onsubmit="SubmitAsync">
+            <ErrorSummary ExplicitStatus=@status Except=@FieldsWithErrors(schema, status) class="mb-4" />
+            <div class="flex gap-4">
+                <SchemaInput Property=@(schema.Property("Name")!) Model=@data Status=@status />
+                <SchemaInput Property=@(schema.Property("RoomNumber")!) Model=@data Status=@status />
+            </div>
+            <div class="mt-4 rounded-lg bg-gray-50 dark:bg-gray-900 p-4">
+                <SchemaInput Property=@(schema.Property("CouponId")!) Model=@data Status=@status />
+            </div>
+            <PrimaryButton type="submit" class="mt-4">Save</PrimaryButton>
+        </form>
+    </SchemaModals>
+}
+
+@code {
+    ApiSchema? schema;
+    JsonObject data = new() { ["Id"] = 1, ["Name"] = "First Booking!", ["RoomNumber"] = 10 };
+    ResponseStatus? status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        schema = (await LoadApiSchemaAsync(nameof(UpdateBooking))).Response;
+    }
+
+    async Task SubmitAsync()
+    {
+        var values = SchemaForms.CreateRequest(schema!, data, TimeZone);
+        var api = await SendAsync<IdResponse>(values.ToDto(typeof(UpdateBooking)), values);
+        status = api.Error;
+    }
+}
