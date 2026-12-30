@@ -53,12 +53,12 @@
         <ProjectReference Include="..\ServiceStack.GrpcClient\ServiceStack.GrpcClient.csproj"/>
 
         <PackageReference Include="Grpc.Core.Api" Version="2.85.0"/>
-        <PackageReference Include="protobuf-net" Version="3.4.51"/>
+        <PackageReference Include="protobuf-net" Version="3.4.68"/>
 
         <PackageReference Include="System.Threading.Channels" Version="10.0.16" />
 
-        <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
-        <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+        <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.26.0" />
+        <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.26.0" />
         <!-- Patched floor for transitive deps (dotnet/announcements CVEs, Dec 2026) -->
         <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     </ItemGroup>

@@ -34,6 +34,7 @@ import xml.etree.ElementTree as ET
 BLACKLIST = {
     "Grpc.AspNetCore.Server": {"2.71.0"},  # net6.0 compatibility
     "protobuf-net.Grpc.AspNetCore": {"1.2.2"},  # net6.0 compatibility
+    "ModelContextProtocol.Core": {"2.4.1"},  # 2.5.0+ requires .NET 11 packages and drops net8.0
 }
 
 STABLE = re.compile(r"\d+(?:\.\d+){0,3}\Z")

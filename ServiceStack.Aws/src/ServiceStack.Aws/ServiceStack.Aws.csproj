@@ -36,11 +36,11 @@
   </ItemGroup>
 
   <ItemGroup>
-      <PackageReference Include="AWSSDK.Core" Version="4.1.2" />
-      <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.0.5" />
-      <PackageReference Include="AWSSDK.S3" Version="4.1.4.1" />
-      <PackageReference Include="AWSSDK.SQS" Version="4.1.0.4" />
-      <PackageReference Include="AWSSDK.TranscribeService" Version="4.1.1.2" />
+      <PackageReference Include="AWSSDK.Core" Version="4.1.100.4" />
+      <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.1.100.1" />
+      <PackageReference Include="AWSSDK.S3" Version="4.1.100.3" />
+      <PackageReference Include="AWSSDK.SQS" Version="4.1.100.2" />
+      <PackageReference Include="AWSSDK.TranscribeService" Version="4.1.100.1" />
   </ItemGroup>
 
   <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
