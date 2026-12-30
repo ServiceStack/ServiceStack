@@ -236,17 +236,26 @@ public class ParameterizedSubSelectTests(DialectContext context) : OrmLiteProvid
     public void GetMergedParamsLastSql_does_not_replace_params_in_values()
     {
         using var db = OpenDbConnection();
-        db.DropAndCreateTable<SubSelectCity>();
+        // Not executed, as Npgsql clears the command after it's disposed
+        using var cmd = db.CreateCommand();
+        db.SetLastCommand(cmd);
 
-        string p1 = ParamRef(1), p2 = ParamRef(2);
-        var q = db.From<SubSelectCity>().Where(x => x.Name == p1 || x.Name == p2 || x.Name == "it's");
-        db.Select(q);
-        Assert.That(db.GetMergedParamsLastSql(), Is.EqualTo(q.ToMergedParamsSelectStatement()));
-        Assert.That(db.GetMergedParamsLastSql(), Does.Contain(Quote(p1)).And.Contain(Quote(p2)).And.Contain(Quote("it's")));
+        string LastSql(string sql, params object[] values)
+        {
+            var q = db.From<SubSelectCity>();
+            foreach (var value in values)
+                q.AddParam(value);
+            cmd.CommandText = sql.Replace("@", DialectProvider.ParamString);
+            cmd.Parameters.Clear();
+            q.Params.ForEach(x => cmd.Parameters.Add(x));
+            return db.GetMergedParamsLastSql();
+        }
 
-        // 11 params, so the name of @1 is also the start of @10
-        var ids = Enumerable.Range(100, 11).ToArray();
-        db.Select<SubSelectCity>(x => ids.Contains(x.Id));
-        Assert.That(db.GetMergedParamsLastSql(), Does.Contain(string.Join(",", ids)));
+        string p1 = ParamRef(1), p0 = ParamRef(0);
+        Assert.That(LastSql("A = @0 AND B = @1", p1, p0), Is.EqualTo($"A = {Quote(p1)} AND B = {Quote(p0)}"));
+        Assert.That(LastSql("A = @0 AND B = @1", "it's", 1), Is.EqualTo($"A = {Quote("it's")} AND B = 1"));
+        // The name of @1 is also the start of @10
+        var values = Enumerable.Range(100, 11).Cast<object>().ToArray();
+        Assert.That(LastSql("@1,@10", values), Is.EqualTo("101,110"));
     }
 }
