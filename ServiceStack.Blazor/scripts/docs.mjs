@@ -162,6 +162,7 @@ function toGuide(page) {
     for (const [, lang, code] of body.matchAll(/^```(\w*)\n(.*?)^```/gms)) if (['html', 'razor'].includes(lang)) checkExample(page, code)
     body = body
         .replace(/^<img [^>]*>\n/gm, '')
+        .replace(/^<\/?[a-z]+(-[a-z]+)+( [^>]*)?>\n/gm, '') // Vue components in the website's docs
         .replace(/^```html$/gm, '```razor')
         .replace(/^:::\s*sh\s*\n(.*?)\n:::/gms, (_, s) => '```sh\n' + s.replace(/^`+|`+$/g, '') + '\n```')
         .replace(/\]\(\/(?!\/)/g, `](${URL}/`)

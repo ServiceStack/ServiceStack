@@ -4,6 +4,19 @@
 
 They need an interactive render mode, like `@rendermode RenderMode.InteractiveServer`.
 
+They're made from smaller components, which you can use to create your own UI:
+
+- [`AutoQuerySchema`](#autoqueryschema) - Manage the rows of a table
+  - [`SchemaResults`](#schemaresults) - The grid
+  - [`SchemaFormFields`](#schemainput) - The fields of the create and edit forms
+    - [`SchemaInput`](#schemainput) - The input for a property
+      - [`SchemaLookup`](#schemainput) - Choose the row of a related table
+- [`AutoForm`](#autoform) - Call any API
+  - [`SchemaFormFields`](#schemainput) - The fields of the form
+    - [`SchemaInput`](#schemainput) - The input for a property
+      - [`SchemaLookup`](#schemainput) - Choose the row of a related table
+- [`JsonSchemaForm`](#jsonschemaform) - Edit any JSON value
+
 ## AutoQuerySchema
 
 Creates a CRUD UI for a Data Model:
@@ -17,8 +30,6 @@ It only includes the [AutoQuery](https://docs.servicestack.net/autoquery/) APIs 
 Selecting a row opens a form to edit it:
 
 Filters, sort order, page and open form are kept in the page's URL, so they can be bookmarked and shared. Only use one `AutoQuerySchema` on each page.
-
-Like all components, it supports [Dark Mode](dark-mode.md):
 
 ### Choose which columns to show
 
