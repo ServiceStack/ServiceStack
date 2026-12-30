@@ -231,4 +231,22 @@ public class ParameterizedSubSelectTests(DialectContext context) : OrmLiteProvid
         Assert.That(Merge("@1,@10 @2)", values), Is.EqualTo("101,110 102)"));
         Assert.That(Merge("@1x @@1 a@1 @11", values), Is.EqualTo("@1x @@1 a@1 @11".Replace("@", DialectProvider.ParamString)));
     }
+
+    [Test]
+    public void GetMergedParamsLastSql_does_not_replace_params_in_values()
+    {
+        using var db = OpenDbConnection();
+        db.DropAndCreateTable<SubSelectCity>();
+
+        string p1 = ParamRef(1), p2 = ParamRef(2);
+        var q = db.From<SubSelectCity>().Where(x => x.Name == p1 || x.Name == p2 || x.Name == "it's");
+        db.Select(q);
+        Assert.That(db.GetMergedParamsLastSql(), Is.EqualTo(q.ToMergedParamsSelectStatement()));
+        Assert.That(db.GetMergedParamsLastSql(), Does.Contain(Quote(p1)).And.Contain(Quote(p2)).And.Contain(Quote("it's")));
+
+        // 11 params, so the name of @1 is also the start of @10
+        var ids = Enumerable.Range(100, 11).ToArray();
+        db.Select<SubSelectCity>(x => ids.Contains(x.Id));
+        Assert.That(db.GetMergedParamsLastSql(), Does.Contain(string.Join(",", ids)));
+    }
 }
