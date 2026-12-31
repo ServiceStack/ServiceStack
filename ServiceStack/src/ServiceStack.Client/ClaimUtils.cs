@@ -30,8 +30,11 @@ public static class ClaimUtils
         .Select(x => x.Value).ToArray() ?? [];
 
     public static bool HasRole(this ClaimsPrincipal? principal, string roleName) => principal?.IsInRole(roleName) == true;
-    public static bool HasAllRoles(this ClaimsPrincipal? principal, params string[] roleNames) => principal?.GetRoles()
-        .All(roleNames.Contains) == true;
+    /// <summary>
+    /// Whether the user has every role in roleNames
+    /// </summary>
+    public static bool HasAllRoles(this ClaimsPrincipal? principal, params string[] roleNames) =>
+        principal != null && roleNames.All(principal.IsInRole);
     
     public static bool HasScope(this ClaimsPrincipal? principal, string scope) => principal?.HasClaim(JwtClaimTypes.Scope, scope) == true;
 
