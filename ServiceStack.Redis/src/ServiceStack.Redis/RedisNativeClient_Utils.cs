@@ -415,6 +415,8 @@ public partial class RedisNativeClient
 
     private RedisRetryableException CreateNoMoreDataError()
     {
+        // reconnecting can send commands (e.g. ConnectionFilter), which would also send this command again
+        ResetSendBuffer();
         Reconnect();
         return CreateRetryableResponseError("No more data");
     }
@@ -833,12 +835,16 @@ public partial class RedisNativeClient
                 if (originalEx == null)
                     originalEx = ex;
 
+                // the retry writes the command again, don't also send this attempt's copy
+                if (Pipeline == null)
+                {
+                    ResetSendBuffer();
+                    didWriteToBuffer = false;
+                }
+
                 var retry = DateTime.UtcNow - firstAttempt < retryTimeout;
                 if (!retry)
                 {
-                    if (Pipeline == null)
-                        ResetSendBuffer();
-
                     Interlocked.Increment(ref RedisState.TotalRetryTimedout);
                     throw CreateRetryTimeoutException(retryTimeout, originalEx);
                 }

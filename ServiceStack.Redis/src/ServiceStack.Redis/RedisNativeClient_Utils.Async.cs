@@ -275,14 +275,21 @@ partial class RedisNativeClient
                 }
 
                 var ex = retryableEx ?? GetRetryableException(outerEx);
-                originalEx ??= ex ?? throw CreateConnectionError(originalEx ?? outerEx);
+                if (ex == null)
+                    throw CreateConnectionError(originalEx ?? outerEx);
+
+                originalEx ??= ex;
+
+                // the retry writes the command again, don't also send this attempt's copy
+                if (Pipeline == null)
+                {
+                    ResetSendBuffer();
+                    didWriteToBuffer = false;
+                }
 
                 var retry = DateTime.UtcNow - firstAttempt < retryTimeout;
                 if (!retry)
                 {
-                    if (Pipeline == null)
-                        ResetSendBuffer();
-
                     Interlocked.Increment(ref RedisState.TotalRetryTimedout);
                     throw CreateRetryTimeoutException(retryTimeout, originalEx);
                 }

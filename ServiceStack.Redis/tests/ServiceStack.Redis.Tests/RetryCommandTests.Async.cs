@@ -61,7 +61,7 @@ namespace ServiceStack.Redis.Tests
             };
 
             Assert.That(await redis.IncrementValueAsync("retryCounter"), Is.EqualTo(2));
-            Assert.That(await redis.GetAsync<int>("retryCounter"), Is.EqualTo(3));
+            Assert.That(await redis.GetAsync<int>("retryCounter"), Is.EqualTo(2), "Retried command should only be sent once");
 
             Assert.That(RedisStats.TotalRetryCount, Is.EqualTo(1));
             Assert.That(RedisStats.TotalRetrySuccess, Is.EqualTo(1));
