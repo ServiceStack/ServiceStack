@@ -78,12 +78,41 @@ public partial class RedisClient
         Init();
     }
 
+    /// <summary>
+    /// Uses TLS for rediss:// URIs, which are parsed by RedisEndpoint.ParseUri(), and for ?ssl=true
+    /// </summary>
     public RedisClient(Uri uri)
-        : base(uri.Host, uri.Port)
+        : base(ToRedisEndpoint(uri))
     {
-        var password = !string.IsNullOrEmpty(uri.UserInfo) ? uri.UserInfo.Split(':').Last() : null;
-        Password = password;
         Init();
+    }
+
+    private static RedisEndpoint ToRedisEndpoint(Uri uri)
+    {
+        if (uri.Scheme == "rediss")
+            return RedisEndpoint.ParseUri(uri.OriginalString);
+
+        var password = !string.IsNullOrEmpty(uri.UserInfo) ? uri.UserInfo.Split(':').Last() : null;
+        var endpoint = new RedisEndpoint(uri.Host, uri.Port, password);
+        foreach (var param in uri.Query.TrimStart('?').Split('&'))
+        {
+            var entry = param.SplitOnFirst('=');
+            if (entry.Length != 2) continue;
+            var value = entry[1].UrlDecode();
+            switch (entry[0].ToLowerInvariant())
+            {
+                case "ssl":
+                    endpoint.Ssl = bool.Parse(value);
+                    break;
+                case "sslprotocols":
+                    endpoint.SslProtocols = (System.Security.Authentication.SslProtocols)Enum.Parse(
+                        typeof(System.Security.Authentication.SslProtocols), value.Replace('|', ','), ignoreCase: true);
+                    break;
+            }
+        }
+        if (endpoint.Port < 0)
+            endpoint.Port = endpoint.Ssl ? RedisConfig.DefaultPortSsl : RedisConfig.DefaultPort;
+        return endpoint;
     }
 
     public void Init()
