@@ -596,34 +596,200 @@ public static class OrmLiteUtils
     public static Func<string,string> SqlVerifyFragmentFn { get; set; }
 
     /// <summary>
-    /// Returns the fragments to verify after stripping quoted literals, or null if a literal is unclosed.
-    /// Literals are stripped using both ANSI ('' escapes) and MySQL (\' escapes) semantics, as the fragment
-    /// must be safe regardless of which interpretation the RDBMS uses.
+    /// How an RDBMS reads quoted text. '..', ".." and `..` are always quoted, with a doubled quote as the escape.
+    /// </summary>
+    [Flags]
+    private enum SqlQuotes
+    {
+        Ansi = 0,
+        /// <summary>[..] identifiers in SQL Server and SQLite, they're array subscripts in PostgreSQL</summary>
+        Brackets = 1 << 0,
+        /// <summary>\' escapes in '..'</summary>
+        BackslashInSingle = 1 << 1,
+        /// <summary>\" escapes in ".."</summary>
+        BackslashInDouble = 1 << 2,
+        /// <summary>\' escapes in PostgreSQL E'..'</summary>
+        EscapeStrings = 1 << 3,
+        /// <summary>PostgreSQL $$..$$ and $tag$..$tag$</summary>
+        DollarQuotes = 1 << 4,
+        /// <summary>MySQL # comments, where quotes are ignored until the end of the line</summary>
+        HashComments = 1 << 5,
+        /// <summary>Oracle q'[..]'</summary>
+        OracleQuotes = 1 << 6,
+    }
+
+    /// <summary>
+    /// Returns the fragments to verify after stripping quoted text, or null if any quoted text is unclosed.
+    /// What's quoted depends on the RDBMS and its configuration, so this returns a fragment for each way the sql
+    /// can be read. They all need to be safe, as otherwise quotes that only some RDBMS's recognize can hide sql.
     /// </summary>
     internal static string[] GetFragmentsToVerify(string sql)
     {
-        var ansi = StripAllQuotedStrings(sql, backslashEscapes: false);
-        if (ansi == null)
-            return null;
-        if (sql.IndexOf('\\') == -1)
-            return [ansi];
-        var mysql = StripAllQuotedStrings(sql, backslashEscapes: true);
-        return mysql == null ? null : [ansi, mysql];
+        var readings = new List<SqlQuotes> { SqlQuotes.Ansi };
+        var hasBackslash = sql.IndexOf('\\') >= 0;
+
+        if (sql.IndexOf('[') >= 0)
+            readings.Add(SqlQuotes.Brackets);
+
+        // MySQL: default, ANSI_QUOTES and NO_BACKSLASH_ESCAPES sql modes
+        var hash = sql.IndexOf('#') >= 0 ? SqlQuotes.HashComments : SqlQuotes.Ansi;
+        if (hasBackslash)
+        {
+            readings.Add(hash | SqlQuotes.BackslashInSingle | SqlQuotes.BackslashInDouble);
+            readings.Add(hash | SqlQuotes.BackslashInSingle);
+        }
+        if (hash != SqlQuotes.Ansi)
+            readings.Add(hash);
+
+        // PostgreSQL: default and standard_conforming_strings=off
+        var hasDollar = sql.IndexOf('$') >= 0;
+        if (hasDollar || hasBackslash)
+            readings.Add(SqlQuotes.DollarQuotes | SqlQuotes.EscapeStrings);
+        if (hasDollar && hasBackslash)
+            readings.Add(SqlQuotes.DollarQuotes | SqlQuotes.BackslashInSingle);
+
+        if (sql.IndexOf("q'", StringComparison.OrdinalIgnoreCase) >= 0)
+            readings.Add(SqlQuotes.OracleQuotes);
+
+        var to = new string[readings.Count];
+        for (var i = 0; i < to.Length; i++)
+        {
+            var fragment = StripQuotedText(sql, readings[i]);
+            if (fragment == null)
+                return null;
+            to[i] = fragment.ToLower();
+        }
+        return to;
     }
 
-    private static string StripAllQuotedStrings(string sql, bool backslashEscapes)
+    /// <summary>
+    /// Replaces quoted text with a space in a single pass, so that quotes within other quotes are ignored.
+    /// Returns null if any quoted text is unclosed.
+    /// </summary>
+    private static string StripQuotedText(string sql, SqlQuotes quotes)
     {
-        // Quoted literals are replaced with a space so adjacent tokens aren't concatenated, e.g. select'a'from
-        var s1 = StripQuotedStrings(sql, '\'', backslashEscapes, " ", out var inQuotes1);
-        if (inQuotes1)
-            return null;
-        var s2 = StripQuotedStrings(s1, '"', backslashEscapes, " ", out var inQuotes2);
-        if (inQuotes2)
-            return null;
-        var s3 = StripQuotedStrings(s2, '`', backslashEscapes: false, " ", out var inQuotes3);
-        if (inQuotes3)
-            return null;
-        return s3.ToLower();
+        bool Has(SqlQuotes flag) => (quotes & flag) != 0;
+
+        var sb = new StringBuilder(sql.Length);
+        var i = 0;
+        while (i < sql.Length)
+        {
+            var c = sql[i];
+            int end; // index after the quoted text, 0 if it's unclosed
+            if (c == '\'' && Has(SqlQuotes.OracleQuotes) && IsStringPrefix(sql, i, 'q'))
+            {
+                end = EndOfOracleQuote(sql, i);
+            }
+            else if (c is '\'' or '"' or '`')
+            {
+                var backslashEscapes = c switch
+                {
+                    '\'' => Has(SqlQuotes.BackslashInSingle) || (Has(SqlQuotes.EscapeStrings) && IsStringPrefix(sql, i, 'e')),
+                    '"' => Has(SqlQuotes.BackslashInDouble),
+                    _ => false,
+                };
+                end = EndOfQuote(sql, i, c, backslashEscapes);
+            }
+            else if (c == '[' && Has(SqlQuotes.Brackets))
+            {
+                end = EndOfQuote(sql, i, ']', backslashEscapes: false);
+            }
+            else if (c == '$' && Has(SqlQuotes.DollarQuotes) && GetDollarTag(sql, i) is { } tag)
+            {
+                var pos = sql.IndexOf(tag, i + tag.Length, StringComparison.Ordinal);
+                end = pos >= 0 ? pos + tag.Length : 0;
+            }
+            else if (c == '#' && Has(SqlQuotes.HashComments))
+            {
+                var pos = sql.IndexOf('\n', i);
+                end = pos >= 0 ? pos + 1 : sql.Length;
+            }
+            else
+            {
+                sb.Append(c);
+                i++;
+                continue;
+            }
+
+            if (end == 0)
+                return null;
+
+            // Use a space so adjacent tokens aren't concatenated, e.g. select'a'from
+            sb.Append(' ');
+            i = end;
+        }
+        return sb.ToString();
+    }
+
+    private static int EndOfQuote(string sql, int start, char endQuote, bool backslashEscapes)
+    {
+        for (var i = start + 1; i < sql.Length; i++)
+        {
+            if (backslashEscapes && sql[i] == '\\')
+            {
+                i++;
+            }
+            else if (sql[i] == endQuote)
+            {
+                if (i + 1 == sql.Length || sql[i + 1] != endQuote)
+                    return i + 1;
+                i++; // Escaped quote, e.g. '', "" or ]]
+            }
+        }
+        return 0;
+    }
+
+    private static int EndOfOracleQuote(string sql, int start)
+    {
+        if (start + 1 >= sql.Length)
+            return 0;
+        var endDelimiter = sql[start + 1] switch
+        {
+            '[' => ']',
+            '{' => '}',
+            '(' => ')',
+            '<' => '>',
+            var c => c,
+        };
+        for (var i = start + 2; i + 1 < sql.Length; i++)
+        {
+            if (sql[i] == endDelimiter && sql[i + 1] == '\'')
+                return i + 2;
+        }
+        return 0;
+    }
+
+    private static bool IsSqlNameChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
+
+    /// <summary>
+    /// Whether the quote at pos has a string prefix, e.g. E'..', q'[..]' or nq'[..]'
+    /// </summary>
+    private static bool IsStringPrefix(string sql, int pos, char prefix)
+    {
+        if (pos == 0 || char.ToLowerInvariant(sql[pos - 1]) != prefix)
+            return false;
+        var before = pos - 2;
+        if (prefix == 'q' && before >= 0 && (sql[before] is 'n' or 'N'))
+            before--;
+        return before < 0 || !IsSqlNameChar(sql[before]);
+    }
+
+    /// <summary>
+    /// Returns the PostgreSQL dollar quote starting at pos, e.g. $$ or $tag$, otherwise null
+    /// </summary>
+    private static string GetDollarTag(string sql, int pos)
+    {
+        if (pos > 0 && IsSqlNameChar(sql[pos - 1]))
+            return null; // part of a name
+        for (var i = pos + 1; i < sql.Length; i++)
+        {
+            var c = sql[i];
+            if (c == '$')
+                return sql.Substring(pos, i - pos + 1);
+            if (!IsSqlNameChar(c) || (i == pos + 1 && char.IsDigit(c)))
+                return null; // e.g. $1 param
+        }
+        return null;
     }
 
     public static bool isUnsafeSql(string sql, Regex verifySql)
@@ -721,28 +887,16 @@ public static class OrmLiteUtils
         return StripQuotedStrings(text, quote, out _);
     }
 
-    public static string StripQuotedStrings(this string text, char quote, out bool inQuotes) =>
-        StripQuotedStrings(text, quote, backslashEscapes: false, replaceWith: null, out inQuotes);
-
-    internal static string StripQuotedStrings(string text, char quote, bool backslashEscapes, string replaceWith, out bool inQuotes)
+    public static string StripQuotedStrings(this string text, char quote, out bool inQuotes)
     {
+        inQuotes = false;
         if (text == null)
-        {
-            inQuotes = false;
             return null;
-        }
 
         var sb = StringBuilderCache.Allocate();
-        inQuotes = false;
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
-            if (inQuotes && backslashEscapes && c == '\\')
-            {
-                // Backslash escaped char within quoted literal (e.g. \' in MySQL)
-                i++;
-                continue;
-            }
             if (c == quote)
             {
                 if (inQuotes && i + 1 < text.Length && text[i + 1] == quote)
@@ -753,8 +907,6 @@ public static class OrmLiteUtils
                 }
 
                 inQuotes = !inQuotes;
-                if (!inQuotes && replaceWith != null)
-                    sb.Append(replaceWith);
                 continue;
             }
 

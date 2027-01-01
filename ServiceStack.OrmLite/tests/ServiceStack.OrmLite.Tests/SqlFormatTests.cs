@@ -138,6 +138,47 @@ public class SqlFormatTests
 		Assert.Throws<ArgumentException>(() => "Name = '\\''; DROP TABLE x; -- '".SqlVerifyFragment());
 	}
 
+	// Each opens and closes quoted text that only hides the sql between them if the quotes are read incorrectly
+	[TestCase("1 AS \"'\"", TestName = "SqlVerifyFragment_detects_sql_between_single_quote_in_double_quotes")]
+	[TestCase("1 AS `'`", TestName = "SqlVerifyFragment_detects_sql_between_single_quote_in_backticks")]
+	[TestCase("1 AS `\"`", TestName = "SqlVerifyFragment_detects_sql_between_double_quote_in_backticks")]
+	[TestCase("1 AS [']", TestName = "SqlVerifyFragment_detects_sql_between_single_quote_in_brackets")]
+	[TestCase("1 AS [\"]", TestName = "SqlVerifyFragment_detects_sql_between_double_quote_in_brackets")]
+	[TestCase("1 AS [`]", TestName = "SqlVerifyFragment_detects_sql_between_backtick_in_brackets")]
+	[TestCase("1 AS []]']", TestName = "SqlVerifyFragment_detects_sql_between_escaped_brackets")]
+	[TestCase("$$'$$", TestName = "SqlVerifyFragment_detects_sql_between_PostgreSQL_dollar_quotes")]
+	[TestCase("$a$'$a$", TestName = "SqlVerifyFragment_detects_sql_between_PostgreSQL_tagged_dollar_quotes")]
+	[TestCase("E'\\''", TestName = "SqlVerifyFragment_detects_sql_between_PostgreSQL_escape_strings")]
+	[TestCase("'\\', E'\\''", TestName = "SqlVerifyFragment_detects_sql_between_mixed_PostgreSQL_strings")]
+	[TestCase("'\\''", TestName = "SqlVerifyFragment_detects_sql_between_MySql_backslash_escapes")]
+	[TestCase("\"\\\"\"", TestName = "SqlVerifyFragment_detects_sql_between_MySql_double_quoted_backslash_escapes")]
+	[TestCase("'\\'', 1 AS \"\\\"", TestName = "SqlVerifyFragment_detects_sql_between_MySql_ANSI_QUOTES_backslashes")]
+	[TestCase("1 #'\n", TestName = "SqlVerifyFragment_detects_sql_between_MySql_hash_comments")]
+	[TestCase("q'!'!'", TestName = "SqlVerifyFragment_detects_sql_between_Oracle_quotes")]
+	[TestCase("nq'['']'", TestName = "SqlVerifyFragment_detects_sql_between_Oracle_national_quotes")]
+	public void SqlVerifyFragment_detects_sql_between(string quoted)
+	{
+		var sql = $"{quoted}, (SELECT Value FROM Secret), {quoted}";
+		Assert.Throws<ArgumentException>(() => sql.SqlVerifyFragment());
+		Assert.Throws<ArgumentException>(() => sql.SqlVerifyFragment(OrmLiteUtils.IllegalSqlFragmentTokens));
+		Assert.That(OrmLiteUtils.isUnsafeSql($"{quoted}; DROP TABLE Secret; {quoted}", OrmLiteUtils.VerifySqlRegEx));
+	}
+
+	[TestCase("Name = 'say \"select\"'")]
+	[TestCase("Name = \"it's\" OR Name = 'select'")]
+	[TestCase("Name = 'it''s' AND Title = 'drop `table`'")]
+	[TestCase("Name = '[select' OR Name LIKE '[a-z]%'")]
+	[TestCase("[Id], [Name] AS [Full Name]")]
+	[TestCase("tags[1] = 'select' AND data['a'] = 'b'")]
+	[TestCase("data #>> '{a,b}' = 'select'")]
+	[TestCase("data->>'$.select' = 'x'")]
+	[TestCase("Id = $1 AND Name = $2")]
+	[TestCase("Price = '$5' OR Name = 'C# $$ q''s'")]
+	public void SqlVerifyFragment_allows_quotes_in_legal_fragments(string sql)
+	{
+		Assert.That(sql.SqlVerifyFragment(), Is.EqualTo(sql));
+	}
+
 	[Test]
 	public void SqlVerifyFragment_allows_common_legal_fragments()
 	{

@@ -1529,6 +1529,19 @@ public class AutoQueryTests
         Assert.That(row.Age, Is.Null);
     }
 
+    [TestCase("_select", "1 AS \"'\", (SELECT Title FROM Movie LIMIT 1) AS FirstName, 1 AS \"'\"")]
+    [TestCase("_select", "1 AS ['], (SELECT Title FROM Movie LIMIT 1) AS FirstName, 1 AS [']")]
+    [TestCase("_from", "Rockstar \"'\" JOIN (SELECT Title FROM Movie) JOIN Rockstar \"'\"")]
+    [TestCase("_where", "1 IN (1, \"'\") OR EXISTS (SELECT Title FROM Movie) OR 1 IN (1, \"'\")")]
+    public void Does_reject_SqlFilter_with_sql_hidden_between_quotes(string name, string sql)
+    {
+        var url = "/json/reply/QueryRockstars".AddQueryParam(name, sql);
+
+        var ex = Assert.Throws<WebServiceException>(() => client.Get<QueryResponse<Rockstar>>(url));
+        Assert.That(ex.StatusCode, Is.EqualTo((int)HttpStatusCode.BadRequest));
+        Assert.That(ex.ErrorMessage, Does.StartWith("Potential illegal fragment detected"));
+    }
+
     [Test]
     public void Can_execute_In_OR_Queries()
     {
