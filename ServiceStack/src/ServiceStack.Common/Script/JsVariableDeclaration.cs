@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ServiceStack.Text;
 
 namespace ServiceStack.Script;
@@ -37,6 +38,7 @@ public class JsVariableDeclaration : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
         sb.Append(Kind.ToString().ToLower()).Append(" ");
 
@@ -52,6 +54,7 @@ public class JsVariableDeclaration : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         foreach (var declaration in Declarations)
         {
             scope.ScopedParams[declaration.Id.Name] = declaration.Init?.Evaluate(scope);
@@ -115,6 +118,7 @@ public class JsDeclaration : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         throw new System.NotImplementedException();
     }
 

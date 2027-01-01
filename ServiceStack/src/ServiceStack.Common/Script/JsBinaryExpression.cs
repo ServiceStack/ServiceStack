@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace ServiceStack.Script;
 
@@ -40,6 +41,7 @@ public class JsBinaryExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var lhs = Left.Evaluate(scope);
         var rhs = Right.Evaluate(scope);
         return Operator.Evaluate(lhs, rhs);

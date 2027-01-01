@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ServiceStack.Text;
 
 namespace ServiceStack.Script;
@@ -20,6 +21,7 @@ public class JsConditionalExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
         sb.Append(Test.ToRawString());
         sb.Append(" ? ");
@@ -43,6 +45,7 @@ public class JsConditionalExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var test = Test.EvaluateToBool(scope);
         var value = test
             ? Consequent.Evaluate(scope)

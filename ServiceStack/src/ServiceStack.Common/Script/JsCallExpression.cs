@@ -100,6 +100,7 @@ public class JsCallExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         string ResolveMethodName(JsToken token)
         {
             if (token is JsIdentifier identifier)
@@ -287,6 +288,7 @@ public class JsCallExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCacheAlt.Allocate();
         foreach (var arg in Arguments)
         {

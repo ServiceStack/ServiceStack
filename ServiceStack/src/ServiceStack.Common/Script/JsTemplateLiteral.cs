@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using ServiceStack.Text;
 
 namespace ServiceStack.Script;
@@ -19,6 +20,7 @@ public class JsTemplateLiteral : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
 
         sb.Append("`");
@@ -44,6 +46,7 @@ public class JsTemplateLiteral : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
             
         for (int i = 0; i < Quasis.Length; i++)

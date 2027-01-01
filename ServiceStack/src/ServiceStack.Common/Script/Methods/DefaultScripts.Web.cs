@@ -75,10 +75,10 @@ public partial class DefaultScripts
     }
 
     public string rawBodyAsString(ScriptScopeContext scope) => req(scope).GetRawBody();
-    public object rawBodyAsJson(ScriptScopeContext scope) => JSON.parse(rawBodyAsString(scope));
+    public object rawBodyAsJson(ScriptScopeContext scope) => JSON.parseSpan(rawBodyAsString(scope).AsSpan().Trim());
 
     public async Task<object> requestBodyAsString(ScriptScopeContext scope) => await req(scope).GetRawBodyAsync().ConfigAwait();
-    public async Task<object> requestBodyAsJson(ScriptScopeContext scope) => JSON.parse(await req(scope).GetRawBodyAsync().ConfigAwait());
+    public async Task<object> requestBodyAsJson(ScriptScopeContext scope) => JSON.parseSpan((await req(scope).GetRawBodyAsync().ConfigAwait()).AsSpan().Trim());
         
     public NameValueCollection form(ScriptScopeContext scope) => req(scope).FormData;
     public NameValueCollection query(ScriptScopeContext scope) => req(scope).QueryString;

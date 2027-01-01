@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ServiceStack.Text;
 
 namespace ServiceStack.Script;
@@ -85,6 +86,7 @@ public class JsArrayExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var to = new List<object>();
         foreach (var element in Elements)
         {
@@ -109,6 +111,7 @@ public class JsArrayExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
         sb.Append("[");
         for (var i = 0; i < Elements.Length; i++)
@@ -180,6 +183,7 @@ public class JsObjectExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var to = new Dictionary<string, object>();
         foreach (var prop in Properties)
         {
@@ -214,6 +218,7 @@ public class JsObjectExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
         sb.Append("{");
         for (var i = 0; i < Properties.Length; i++)
@@ -336,11 +341,13 @@ public class JsSpreadElement : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         return Argument.Evaluate(scope);
     }
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         return "..." + Argument.ToRawString();
     }
 
@@ -383,6 +390,7 @@ public class JsArrowFunctionExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
 
         sb.Append("(");

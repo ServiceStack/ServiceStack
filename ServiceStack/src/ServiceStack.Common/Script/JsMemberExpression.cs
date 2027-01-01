@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ServiceStack.Text;
 
 namespace ServiceStack.Script;
@@ -23,6 +24,7 @@ public class JsMemberExpression : JsExpression
 
     public override string ToRawString()
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = StringBuilderCache.Allocate();
         sb.Append(Object.ToRawString());
         if (Computed)
@@ -53,6 +55,7 @@ public class JsMemberExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var targetValue = Object.Evaluate(scope);
         var ret = GetValue(targetValue, scope);
         return Equals(ret, JsNull.Value) 

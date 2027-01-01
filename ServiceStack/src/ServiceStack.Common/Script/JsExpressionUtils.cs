@@ -181,10 +181,12 @@ public static class JsExpressionUtils
             }
         }
             
+        var afterNode = peekLiteral;
         peekLiteral = peekLiteral.ParseJsBinaryOperator(out var op);
         if (op != null)
         {
-            literal = literal.ParseBinaryExpression(out var expr, filterExpression);
+            // continue from the parsed node, parsing it again takes exponential time in nested expressions
+            literal = afterNode.ParseBinaryExpression(node, out var expr, filterExpression);
             token = expr;
 
             literal = literal.AdvancePastWhitespace();
@@ -230,6 +232,11 @@ public static class JsExpressionUtils
             
         literal = literal.ParseJsToken(out var lhs, filterExpression:filterExpression);
 
+        return literal.ParseBinaryExpression(lhs, out expr, filterExpression);
+    }
+
+    private static ReadOnlySpan<char> ParseBinaryExpression(this ReadOnlySpan<char> literal, JsToken lhs, out JsExpression expr, bool filterExpression)
+    {
         if (literal.IsNullOrEmpty())
         {
             expr = lhs is JsExpression jsExpr

@@ -28,6 +28,7 @@ public abstract class JsToken : IRawString
 
     public string JsonValue(object value)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         if (value == null || value == JsNull.Value)
             return "null";
         if (value is JsToken jt)
@@ -347,6 +348,9 @@ public static class JsTokenUtils
     public static ReadOnlySpan<char> ParseJsToken(this ReadOnlySpan<char> literal, out JsToken token) => ParseJsToken(literal, out token, false);
     public static ReadOnlySpan<char> ParseJsToken(this ReadOnlySpan<char> literal, out JsToken token, bool filterExpression)
     {
+        // deeply nested expressions throw instead of crashing the process with an uncatchable StackOverflowException
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+
         literal = literal.AdvancePastWhitespace();
 
         if (literal.IsNullOrEmpty())

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace ServiceStack.Script;
 
@@ -16,6 +17,7 @@ public class JsUnaryExpression : JsExpression
 
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var result = Argument.Evaluate(scope);
         var afterUnary = Operator.Evaluate(result);
         return afterUnary;

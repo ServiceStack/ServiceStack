@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 using ServiceStack.Script;
 using ServiceStack.Text;
 using ServiceStack.Text.Json;
@@ -52,6 +54,10 @@ public static class JSON
         return token?.Evaluate(JS.CreateScope());
     }
 
+    /// <summary>
+    /// Parses JSON and JS Object literals that only contain data. Unlike parse() it doesn't evaluate expressions and
+    /// limits nesting to JsConfig.MaxDepth, as it's used to deserialize object values in untrusted requests.
+    /// </summary>
     public static object parseSpan(ReadOnlySpan<char> json)
     {
         if (json.Length == 0) 
@@ -76,8 +82,8 @@ public static class JSON
         else if ((firstChar == '{' || firstChar == '[') 
                  && !isEscapedJsonString(json.TrimStart())) 
         {
-            json.ParseJsToken(out var token);
-            return token?.Evaluate(JS.CreateScope());
+            ParseData(json, depth:0, out var value);
+            return value;
         }
         else if (json.Length == 4)
         {
@@ -93,6 +99,181 @@ public static class JSON
                 
         var unescapedString = JsonTypeSerializer.Unescape(json);
         return unescapedString.ToString();
+    }
+
+    private static ReadOnlySpan<char> ParseData(ReadOnlySpan<char> json, int depth, out object value)
+    {
+        json = json.AdvancePastWhitespace();
+        var c = json.SafeGetChar(0);
+        switch (c)
+        {
+            case '{':
+                return ParseDataObject(json, depth + 1, out value);
+            case '[':
+                return ParseDataArray(json, depth + 1, out value);
+            case '"':
+            case '\'':
+            case '`':
+            case '\u2032':
+                return ParseDataString(json, out value);
+            case '-':
+            case '+':
+                json = json.Advance(1);
+                json = json.SafeGetChar(0).IsDigit()
+                    ? ParseDataNumber(json, out var number)
+                    : ParseDataIdentifier(json, out number);
+                value = c.GetUnaryOperator().Evaluate(number);
+                return json;
+            default:
+                return c.IsDigit()
+                    ? ParseDataNumber(json, out value)
+                    : ParseDataIdentifier(json, out value);
+        }
+    }
+
+    private static bool IsDigit(this char c) => c >= '0' && c <= '9';
+
+    private static void AssertDataDepth(int depth)
+    {
+        var maxDepth = JsConfig.MaxDepth;
+        if (depth > maxDepth)
+            throw new SerializationException($"Exceeded MaxDepth limit of {maxDepth} attempting to deserialize JSON");
+
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+    }
+
+    private static ReadOnlySpan<char> ParseDataObject(ReadOnlySpan<char> json, int depth, out object value)
+    {
+        AssertDataDepth(depth);
+
+        var to = new Dictionary<string, object>();
+        value = to;
+        json = json.Advance(1).AdvancePastWhitespace();
+        while (json.Length > 0)
+        {
+            if (json[0] == '}')
+                return json.Advance(1);
+
+            object keyValue = null;
+            string key;
+            switch (json[0])
+            {
+                case '"':
+                case '\'':
+                case '`':
+                case '\u2032':
+                    json = ParseDataString(json, out keyValue);
+                    key = (string)keyValue;
+                    break;
+                default:
+                    if (json[0].IsDigit())
+                    {
+                        json = ParseDataNumber(json, out keyValue);
+                        key = keyValue.ToString();
+                    }
+                    else
+                    {
+                        json = json.ParseVarName(out var name);
+                        key = name.ToString();
+                    }
+                    break;
+            }
+
+            json = json.AdvancePastWhitespace();
+            if (json.FirstCharEquals(':'))
+            {
+                json = ParseData(json.Advance(1), depth, out var propValue);
+                to[key] = propValue;
+            }
+            else if (json.FirstCharEquals(',') || json.FirstCharEquals('}')) // shorthand
+                to[key] = keyValue;
+            else
+                throw new SyntaxErrorException($"Unterminated object literal near: {json.DebugLiteral()}");
+
+            json = AdvancePastDataSeparator(json, '}');
+        }
+        return json;
+    }
+
+    private static ReadOnlySpan<char> ParseDataArray(ReadOnlySpan<char> json, int depth, out object value)
+    {
+        AssertDataDepth(depth);
+
+        var to = new List<object>();
+        value = to;
+        json = json.Advance(1).AdvancePastWhitespace();
+        while (!json.FirstCharEquals(']'))
+        {
+            if (json.Length == 0)
+                throw new SyntaxErrorException("Expected ']' but was <end>");
+
+            json = ParseData(json, depth, out var item);
+            to.Add(item);
+            json = AdvancePastDataSeparator(json, ']');
+        }
+        return json.Advance(1);
+    }
+
+    private static ReadOnlySpan<char> AdvancePastDataSeparator(ReadOnlySpan<char> json, char termination)
+    {
+        json = json.AdvancePastWhitespace();
+        if (json.Length == 0 || json[0] == termination)
+            return json;
+        if (json[0] != ',')
+            throw new SyntaxErrorException($"Expected ',' or '{termination}' but was {json.DebugFirstChar()} near: {json.DebugLiteral()}");
+
+        return json.Advance(1).AdvancePastWhitespace();
+    }
+
+    private static ReadOnlySpan<char> ParseDataString(ReadOnlySpan<char> json, out object value)
+    {
+        if (json[0] == '`')
+        {
+            var endPos = json.IndexOfQuotedString('`', out _);
+            if (endPos > 0 && json.Slice(0, endPos).IndexOf("${".AsSpan()) >= 0)
+                throw new SyntaxErrorException($"Expressions are not supported in JSON near: {json.DebugLiteral()}");
+        }
+
+        json = json.ParseJsToken(out var token);
+        value = token is JsLiteral literal
+            ? literal.Value
+            : token.Evaluate(default); // template literal without expressions
+        return json;
+    }
+
+    private static ReadOnlySpan<char> ParseDataNumber(ReadOnlySpan<char> json, out object value)
+    {
+        var i = 1;
+        var isReal = false;
+        while (i < json.Length)
+        {
+            var c = json[i];
+            if (c is '.' or 'e' or 'E' || (c is '+' or '-' && json[i - 1] is 'e' or 'E'))
+                isReal = true;
+            else if (!c.IsDigit())
+                break;
+            i++;
+        }
+
+        var number = json.Slice(0, i);
+        if (!number[i - 1].IsDigit())
+            throw new SyntaxErrorException($"Invalid number near: {json.DebugLiteral()}");
+
+        value = isReal
+            ? ScriptConfig.ParseRealNumber(number)
+            : number.ParseInteger();
+        return json.Advance(i);
+    }
+
+    private static ReadOnlySpan<char> ParseDataIdentifier(ReadOnlySpan<char> json, out object value)
+    {
+        json = json.ParseVarName(out var name);
+        value = name.EqualsOrdinal("true")
+            ? true
+            : name.EqualsOrdinal("false")
+                ? false
+                : null; // null, undefined, NaN and any other identifier
+        return json;
     }
 
     public static string stringify(object value) => value.ToJson();

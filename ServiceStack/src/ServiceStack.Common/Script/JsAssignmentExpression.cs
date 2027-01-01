@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace ServiceStack.Script;
 
@@ -54,6 +55,7 @@ public class JsAssignmentExpression : JsExpression
         
     public override object Evaluate(ScriptScopeContext scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var rhs = Right.Evaluate(scope);
 
         if (Left is JsIdentifier id)
